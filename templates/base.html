@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+    (function () {
+        try {
+            var savedTheme = localStorage.getItem('expenseflow.theme.mode');
+            if (savedTheme === 'light') {
+                document.documentElement.classList.add('theme-light');
+                document.documentElement.setAttribute('data-theme', 'light');
+            } else {
+                document.documentElement.classList.remove('theme-light');
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        } catch (error) {
+            document.documentElement.setAttribute('data-theme', 'dark');
+        }
+    })();
+    </script>
+    <title>{% block title %}Expense Management System{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600;700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/style.css', v=(static_asset_version('css/style.css') if static_asset_version is defined else '1')) }}" rel="stylesheet">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    {% block extra_css %}{% endblock %}
+</head>
+{% set auth_page = request.endpoint in ['login', 'register', 'forgot_password', 'reset_password_with_token'] %}
+{% set current_ep = request.endpoint or '' %}
+{% set dashboard_theme_mode = session.get('loggedin') and not auth_page %}
+{% set admin_dash_mode = session.get('loggedin') and not auth_page %}
+<body class="{% if auth_page %}auth-layout{% else %}app-layout{% endif %} {% if dashboard_theme_mode %}dashboard-theme{% endif %} {% if admin_dash_mode %}admin-dash-mode{% endif %}">
+    {% if not auth_page %}
+    <nav class="navbar app-nav">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="{% if session.get('loggedin') %}{{ url_for('dashboard') }}{% else %}{{ url_for('login') }}{% endif %}">
+                <i class="fas fa-check-circle"></i> EXPENSE<span>FLOW</span>
+            </a>
+            {% if session.get('loggedin') %}
+            <div class="nav-right">
+                {% if admin_dash_mode %}
+                <a class="icon-nav-btn" href="{{ url_for('usage_guide') }}" title="Help Guide">
+                    <i class="fas fa-question-circle"></i>
+                </a>
+                <a class="icon-nav-btn {% if unread_chat_count %}has-alert{% endif %}" href="{{ url_for('messages_center', tab='chat') }}" title="Team Chat{% if unread_chat_count %} ({{ unread_chat_count }}){% endif %}">
+                    <i class="fas fa-comments"></i>
+                    {% if unread_chat_count %}
+                    <span class="icon-alert-count">{% if unread_chat_count > 99 %}99+{% else %}{{ unread_chat_count }}{% endif %}</span>
+                    {% endif %}
+                </a>
+                <a class="icon-nav-btn {% if unread_announcement_count %}has-alert{% endif %}" href="{{ url_for('messages_center', tab='announcement') }}" title="Announcements{% if unread_announcement_count %} ({{ unread_announcement_count }}){% endif %}">
+                    <i class="fas fa-bullhorn"></i>
+                    {% if unread_announcement_count %}
+                    <span class="icon-alert-count">{% if unread_announcement_count > 99 %}99+{% else %}{{ unread_announcement_count }}{% endif %}</span>
+                    {% endif %}
+                </a>
+                {% if has_role('administrator', 'audit_officer') %}
+                <a class="icon-nav-btn {% if has_suspicious_activity %}has-alert ring-alert{% endif %}" href="{{ url_for('view_audit_logs') }}" title="Notifications{% if suspicious_alert_count %} ({{ suspicious_alert_count }}){% endif %}">
+                    <i class="fas fa-bell"></i>
+                    {% if suspicious_alert_count %}
+                    <span class="icon-alert-count">{% if suspicious_alert_count > 99 %}99+{% else %}{{ suspicious_alert_count }}{% endif %}</span>
+                    {% endif %}
+                </a>
+                {% endif %}
+                <div class="dropdown">
+                    <a class="admin-avatar-toggle" href="#" role="button" id="adminAvatarMenu" data-bs-toggle="dropdown" aria-expanded="false">
+                        <span class="admin-avatar">{{ session.get('username', 'A')[0]|upper }}</span>
+                        <i class="fas fa-chevron-down"></i>
+                    </a>
+                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="adminAvatarMenu">
+                        <li><span class="dropdown-item-text text-muted small px-3">{{ current_role_label }}</span></li>
+                        <li><a class="dropdown-item" href="{{ url_for('profile') }}"><i class="fas fa-user"></i> Profile</a></li>
+                        {% if has_role('line_manager', 'finance_manager', 'employee') %}
+                        <li><a class="dropdown-item" href="{{ url_for('view_expenses') }}"><i class="fas fa-list"></i> {% if has_role('employee') %}Expenses{% else %}Requests{% endif %}</a></li>
+                        {% endif %}
+                        {% if has_role('audit_officer', 'administrator') %}
+                        <li><a class="dropdown-item" href="{{ url_for('view_audit_logs') }}"><i class="fas fa-shield-alt"></i> Audit Logs</a></li>
+                        <li><a class="dropdown-item" href="{{ url_for('view_financial_audit') }}"><i class="fas fa-balance-scale"></i> Financial Audit</a></li>
+                        {% endif %}
+                        {% if has_role('administrator') %}
+                        <li><a class="dropdown-item" href="{{ url_for('manage_users') }}"><i class="fas fa-users"></i> Team</a></li>
+                        {% endif %}
+                        <li><a class="dropdown-item" href="{{ url_for('usage_guide') }}"><i class="fas fa-life-ring"></i> Help Guide</a></li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li><a class="dropdown-item" href="{{ url_for('logout') }}"><i class="fas fa-sign-out-alt"></i> Sign Out</a></li>
+                    </ul>
+                </div>
+                {% else %}
+                <span class="nav-user">{{ session.get('username') }}</span>
+                <span class="nav-role-badge role-{{ current_role }}">{{ current_role_label }}</span>
+                <a class="btn btn-sm btn-nav" href="{{ url_for('usage_guide') }}">
+                    <i class="fas fa-life-ring"></i> Help
+                </a>
+                <a class="btn btn-sm btn-nav" href="{{ url_for('profile') }}">
+                    <i class="fas fa-user"></i> Profile
+                </a>
+                <a class="btn btn-sm btn-nav" href="{{ url_for('logout') }}">
+                    <i class="fas fa-sign-out-alt"></i> Sign Out
+                </a>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </nav>
+    {% endif %}
+
+    {% if auth_page %}
+    <main class="auth-main">
+    {% elif session.get('loggedin') %}
+    <div class="shell has-sidebar">
+        <aside class="sidebar">
+            <div class="sidebar-profile">
+                <p class="sidebar-user">{{ session.get('username') }}</p>
+                <p class="sidebar-meta">{{ session.get('email') }}</p>
+                <p class="sidebar-meta">{{ session.get('department') or 'No Department' }}</p>
+            </div>
+
+            <div class="sidebar-nav">
+                <div class="sidebar-section">
+                    <p class="sidebar-label">Navigation</p>
+                    <a class="sidebar-item {% if current_ep == 'dashboard' %}active{% endif %}" href="{{ url_for('dashboard') }}">
+                        <span class="icon"><i class="fas fa-chart-line"></i></span> Dashboard
+                    </a>
+                    <a class="sidebar-item {% if current_ep in ['messages_center', 'create_chat_room', 'post_chat_message', 'post_announcement_message'] %}active{% endif %}" href="{{ url_for('messages_center') }}">
+                        <span class="icon"><i class="fas fa-comments"></i></span> Messages
+                    </a>
+                    <a class="sidebar-item {% if current_ep in ['view_expenses', 'view_expense_detail'] %}active{% endif %}" href="{{ url_for('view_expenses') }}">
+                        <span class="icon"><i class="fas fa-list"></i></span> {% if has_role('administrator', 'line_manager', 'finance_manager') %}Requests{% else %}Expenses{% endif %}
+                    </a>
+                    {% if has_role('employee') %}
+                    <a class="sidebar-item {% if current_ep == 'new_expense' %}active{% endif %}" href="{{ url_for('new_expense') }}">
+                        <span class="icon"><i class="fas fa-plus"></i></span> New Expense
+                    </a>
+                    {% endif %}
+                    {% if has_role('line_manager', 'finance_manager', 'administrator') %}
+                    <a class="sidebar-item {% if current_ep in ['manage_projects', 'update_project'] %}active{% endif %}" href="{{ url_for('manage_projects') }}">
+                        <span class="icon"><i class="fas fa-folder-open"></i></span> Projects
+                    </a>
+                    {% endif %}
+                    {% if has_role('finance_manager', 'administrator') %}
+                    <a class="sidebar-item {% if current_ep == 'reports' %}active{% endif %}" href="{{ url_for('reports') }}">
+                        <span class="icon"><i class="fas fa-chart-bar"></i></span> Reports
+                    </a>
+                    {% endif %}
+                </div>
+
+                {% if has_role('administrator') %}
+                <div class="sidebar-section">
+                    <p class="sidebar-label">Administration</p>
+                    <a class="sidebar-item {% if current_ep in ['manage_users', 'change_user_role'] %}active{% endif %}" href="{{ url_for('manage_users') }}">
+                        <span class="icon"><i class="fas fa-users"></i></span> Team
+                    </a>
+                    <a class="sidebar-item {% if current_ep == 'configure_system_settings' %}active{% endif %}" href="{{ url_for('configure_system_settings') }}">
+                        <span class="icon"><i class="fas fa-cog"></i></span> Settings
+                    </a>
+                </div>
+                {% endif %}
+
+                {% if has_role('audit_officer', 'administrator') %}
+                <div class="sidebar-section">
+                    <p class="sidebar-label">Compliance</p>
+                    <a class="sidebar-item {% if current_ep == 'view_audit_logs' %}active{% endif %}" href="{{ url_for('view_audit_logs') }}">
+                        <span class="icon"><i class="fas fa-shield-alt"></i></span> Audit Logs
+                    </a>
+                    <a class="sidebar-item {% if current_ep == 'view_financial_audit' %}active{% endif %}" href="{{ url_for('view_financial_audit') }}">
+                        <span class="icon"><i class="fas fa-balance-scale"></i></span> Financial Audit
+                    </a>
+                </div>
+                {% endif %}
+
+                <div class="sidebar-section">
+                    <p class="sidebar-label">Account</p>
+                    <a class="sidebar-item {% if current_ep in ['profile', 'change_password'] %}active{% endif %}" href="{{ url_for('profile') }}">
+                        <span class="icon"><i class="fas fa-user-circle"></i></span> Profile
+                    </a>
+                    <a class="sidebar-item {% if current_ep == 'usage_guide' %}active{% endif %}" href="{{ url_for('usage_guide') }}">
+                        <span class="icon"><i class="fas fa-life-ring"></i></span> Help Guide
+                    </a>
+                </div>
+            </div>
+        </aside>
+        <main class="main-content">
+    {% else %}
+    <main class="container-fluid app-main">
+    {% endif %}
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                <div class="alert alert-{{ 'danger' if category == 'error' else category }} alert-dismissible fade show mt-3" role="alert">
+                    <i class="fas fa-{% if category == 'success' %}check-circle{% elif category == 'danger' or category == 'error' %}exclamation-circle{% elif category == 'warning' %}exclamation-triangle{% else %}info-circle{% endif %}"></i>
+                    {{ message }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+    {% if auth_page %}
+    </main>
+    {% elif session.get('loggedin') %}
+        </main>
+    </div>
+    {% else %}
+    </main>
+    {% endif %}
+
+    {% if not auth_page and not session.get('loggedin') %}
+    <footer class="bg-light text-center py-4 mt-5">
+        <p class="text-muted">
+            <small>© 2024 Expense Management System | Security & Privacy by Design Implementation</small>
+        </p>
+        <p class="text-muted">
+            <small>Role-Based Access Control • Data Encryption • Audit Logging • Regulatory Compliance</small>
+        </p>
+    </footer>
+    {% endif %}
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.7.0/dist/chart.min.js"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v=(static_asset_version('js/main.js') if static_asset_version is defined else '1')) }}"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

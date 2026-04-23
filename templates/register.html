@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+
+{% block title %}Register - Expense Management System{% endblock %}
+
+{% block content %}
+<section class="auth-screen">
+    <div class="auth-container auth-container-wide">
+        <div class="auth-card">
+            <div class="auth-brand">
+                <a class="auth-brand-name" href="{{ url_for('login') }}">
+                    <i class="fas fa-check-circle"></i> EXPENSE<span>FLOW</span>
+                </a>
+                <span class="auth-muni">Create your secure account</span>
+            </div>
+
+            <h2>Register</h2>
+            <p class="auth-sub">Set up your account to submit and manage expense claims</p>
+
+            <form method="post" action="{{ url_for('register') }}" id="registerForm">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label for="username" class="form-label">First Name</label>
+                        <input 
+                            type="text" 
+                            class="form-control" 
+                            id="username" 
+                            name="username" 
+                            required 
+                            minlength="2"
+                            placeholder="John"
+                        >
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label for="surname" class="form-label">Surname</label>
+                        <input 
+                            type="text" 
+                            class="form-control" 
+                            id="surname" 
+                            name="surname" 
+                            placeholder="Doe"
+                        >
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label for="email" class="form-label">Email Address</label>
+                    <input 
+                        type="email" 
+                        class="form-control" 
+                        id="email" 
+                        name="email" 
+                        required 
+                        placeholder="your@email.com"
+                    >
+                    <small class="form-text text-muted">We only use your email for account and security notifications.</small>
+                </div>
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label for="department" class="form-label">Department</label>
+                        <input
+                            type="text"
+                            class="form-control"
+                            id="department"
+                            name="department"
+                            placeholder="Finance"
+                        >
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label for="branch" class="form-label">Branch</label>
+                        <input
+                            type="text"
+                            class="form-control"
+                            id="branch"
+                            name="branch"
+                            placeholder="Head Office"
+                        >
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label for="phone_number" class="form-label">Phone Number</label>
+                    <input
+                        type="text"
+                        class="form-control"
+                        id="phone_number"
+                        name="phone_number"
+                        placeholder="+1 555 123 4567"
+                    >
+                </div>
+                <div class="mb-3">
+                    <label for="password" class="form-label">Password</label>
+                    <input 
+                        type="password" 
+                        class="form-control" 
+                        id="password" 
+                        name="password" 
+                        required
+                        placeholder="........"
+                    >
+                    <small class="form-text text-muted d-block mt-2">
+                        <strong>Password requirements:</strong>
+                        <ul class="mb-0">
+                            <li id="req-length">At least 8 characters <i class="fas fa-times text-danger"></i></li>
+                            <li id="req-upper">One uppercase letter <i class="fas fa-times text-danger"></i></li>
+                            <li id="req-lower">One lowercase letter <i class="fas fa-times text-danger"></i></li>
+                            <li id="req-number">One digit <i class="fas fa-times text-danger"></i></li>
+                        </ul>
+                    </small>
+                </div>
+                <div class="mb-3">
+                    <label for="confirmPassword" class="form-label">Confirm Password</label>
+                    <input 
+                        type="password" 
+                        class="form-control" 
+                        id="confirmPassword" 
+                        name="confirmPassword" 
+                        required
+                        placeholder="........"
+                    >
+                    <div id="passwordMatch" class="small text-danger mt-2"></div>
+                </div>
+                <div class="mb-3 form-check">
+                    <input 
+                        type="checkbox" 
+                        class="form-check-input" 
+                        id="agreeTerms" 
+                        name="agree"
+                        required
+                    >
+                    <label class="form-check-label" for="agreeTerms">
+                        I agree to the terms and consent to secure data processing for account management.
+                    </label>
+                </div>
+                <button type="submit" class="btn btn-success btn-block w-100" id="submitBtn" disabled>
+                    <i class="fas fa-user-plus"></i> Create Account
+                </button>
+            </form>
+
+            <div class="auth-footer">
+                Already have an account?
+                <a href="{{ url_for('login') }}">Sign in</a>
+            </div>
+        </div>
+
+        <div class="alert alert-info auth-note small mt-3">
+            <i class="fas fa-lock"></i>
+            <strong>Privacy and Security:</strong> Your data is encrypted and access is protected by role-based controls.
+        </div>
+    </div>
+</section>
+
+<script>
+const passwordInput = document.getElementById('password');
+const confirmPasswordInput = document.getElementById('confirmPassword');
+const agreeTerms = document.getElementById('agreeTerms');
+const submitBtn = document.getElementById('submitBtn');
+
+function validatePassword() {
+    const password = passwordInput.value;
+    const requirements = {
+        length: password.length >= 8,
+        upper: /[A-Z]/.test(password),
+        lower: /[a-z]/.test(password),
+        number: /[0-9]/.test(password)
+    };
+
+    document.getElementById('req-length').innerHTML = 
+        'At least 8 characters <i class="fas fa-' + (requirements.length ? 'check text-success' : 'times text-danger') + '"></i>';
+    document.getElementById('req-upper').innerHTML = 
+        'One uppercase letter <i class="fas fa-' + (requirements.upper ? 'check text-success' : 'times text-danger') + '"></i>';
+    document.getElementById('req-lower').innerHTML = 
+        'One lowercase letter <i class="fas fa-' + (requirements.lower ? 'check text-success' : 'times text-danger') + '"></i>';
+    document.getElementById('req-number').innerHTML = 
+        'One digit <i class="fas fa-' + (requirements.number ? 'check text-success' : 'times text-danger') + '"></i>';
+
+    return Object.values(requirements).every(req => req);
+}
+
+function validatePasswords() {
+    const match = passwordInput.value === confirmPasswordInput.value;
+    const matchDiv = document.getElementById('passwordMatch');
+    
+    if (confirmPasswordInput.value === '') {
+        matchDiv.innerHTML = '';
+    } else if (!match) {
+        matchDiv.innerHTML = '❌ Passwords do not match';
+    } else {
+        matchDiv.innerHTML = '✓ Passwords match';
+    }
+    
+    updateSubmitButton();
+}
+
+function updateSubmitButton() {
+    const passwordValid = validatePassword();
+    const passwordsMatch = passwordInput.value === confirmPasswordInput.value && passwordInput.value !== '';
+    const termsAgreed = agreeTerms.checked;
+    
+    submitBtn.disabled = !(passwordValid && passwordsMatch && termsAgreed);
+}
+
+passwordInput.addEventListener('input', () => {
+    validatePassword();
+    validatePasswords();
+});
+
+confirmPasswordInput.addEventListener('input', validatePasswords);
+agreeTerms.addEventListener('change', updateSubmitButton);
+</script>
+{% endblock %}

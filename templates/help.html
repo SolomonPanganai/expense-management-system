@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+
+{% block title %}Usage Guide - Expense Management System{% endblock %}
+
+{% block content %}
+<section class="content-header">
+    <div>
+        <h1><i class="fas fa-life-ring"></i> Usage Guide</h1>
+        <p>How to use ExpenseFlow effectively, from submission to final audit checks.</p>
+    </div>
+    <div class="header-actions">
+        <a href="{{ url_for('dashboard') }}" class="btn btn-primary btn-sm">
+            <i class="fas fa-arrow-left"></i> Back to Dashboard
+        </a>
+    </div>
+</section>
+
+<section class="content-body">
+    <div class="help-grid mb-4">
+        <article class="help-card">
+            <h3><i class="fas fa-play-circle"></i> Quick Start</h3>
+            <ol class="help-step-list">
+                <li>Open <strong>New Expense</strong> and complete all required fields.</li>
+                <li>Attach a valid receipt file before submitting.</li>
+                <li>Track approval updates from <strong>Requests</strong> or <strong>Expenses</strong>.</li>
+                <li>Use <strong>Profile</strong> to keep your contact and department details current.</li>
+            </ol>
+        </article>
+
+        <article class="help-card">
+            <h3><i class="fas fa-filter"></i> Search and Filter Tips</h3>
+            <ol class="help-step-list">
+                <li>Use keyword search to find requests by employee, title, or department.</li>
+                <li>Apply status filters to quickly isolate pending or rejected records.</li>
+                <li>Use the Dashboard period selector to review reports for a specific date range.</li>
+                <li>Clear filters when you want to return to the full list.</li>
+            </ol>
+        </article>
+    </div>
+
+    <div class="help-grid role-help-grid">
+        <article class="help-card {% if has_role('employee') %}is-current-role{% endif %}">
+            <div class="help-role-head">
+                <h3><i class="fas fa-user"></i> Employee Workflow</h3>
+                {% if has_role('employee') %}<span class="help-role-tag">Your Role</span>{% endif %}
+            </div>
+            <ol class="help-step-list">
+                <li>Create a new expense with amount, date, category, and receipt.</li>
+                <li>Submit only complete and accurate requests to avoid rejection.</li>
+                <li>Review the status updates and feedback from managers.</li>
+            </ol>
+        </article>
+
+        <article class="help-card {% if has_role('line_manager') %}is-current-role{% endif %}">
+            <div class="help-role-head">
+                <h3><i class="fas fa-user-check"></i> Line Manager Workflow</h3>
+                {% if has_role('line_manager') %}<span class="help-role-tag">Your Role</span>{% endif %}
+            </div>
+            <ol class="help-step-list">
+                <li>Open the review queue and filter pending department requests.</li>
+                <li>Approve compliant items with clear comments.</li>
+                <li>Reject or escalate where policy, values, or documentation require it.</li>
+            </ol>
+        </article>
+
+        <article class="help-card {% if has_role('finance_manager') %}is-current-role{% endif %}">
+            <div class="help-role-head">
+                <h3><i class="fas fa-coins"></i> Finance Manager Workflow</h3>
+                {% if has_role('finance_manager') %}<span class="help-role-tag">Your Role</span>{% endif %}
+            </div>
+            <ol class="help-step-list">
+                <li>Review escalated and high-value requests for final decision.</li>
+                <li>Check category and project spend patterns in reports.</li>
+                <li>Monitor queue value and close bottlenecks early.</li>
+            </ol>
+        </article>
+
+        <article class="help-card {% if has_role('administrator') %}is-current-role{% endif %}">
+            <div class="help-role-head">
+                <h3><i class="fas fa-user-shield"></i> Administrator Workflow</h3>
+                {% if has_role('administrator') %}<span class="help-role-tag">Your Role</span>{% endif %}
+            </div>
+            <ol class="help-step-list">
+                <li>Manage users, roles, projects, and system settings.</li>
+                <li>Use Dashboard date filters for period-specific reporting.</li>
+                <li>Watch the notification bell for suspicious security events.</li>
+            </ol>
+        </article>
+
+        <article class="help-card {% if has_role('audit_officer') %}is-current-role{% endif %}">
+            <div class="help-role-head">
+                <h3><i class="fas fa-shield-alt"></i> Audit Officer Workflow</h3>
+                {% if has_role('audit_officer') %}<span class="help-role-tag">Your Role</span>{% endif %}
+            </div>
+            <ol class="help-step-list">
+                <li>Open audit logs and filter high-risk actions first.</li>
+                <li>Track login failures, account changes, and policy exceptions.</li>
+                <li>Escalate confirmed suspicious activity to administrators.</li>
+            </ol>
+        </article>
+    </div>
+</section>
+{% endblock %}

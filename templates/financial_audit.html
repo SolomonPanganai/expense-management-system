@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+
+{% block title %}Financial Audit - Expense Management System{% endblock %}
+
+{% block content %}
+<section class="content-header">
+    <div>
+        <h1><i class="fas fa-balance-scale"></i> Financial Audit</h1>
+        <p>Audit project budgets, category behavior, and high-risk financial activity.</p>
+    </div>
+    <div class="header-actions">
+        <a href="{{ url_for('view_audit_logs') }}" class="btn btn-outline-primary btn-sm">
+            <i class="fas fa-shield-alt"></i> System Audit Logs
+        </a>
+    </div>
+</section>
+
+<section class="content-body">
+    <div class="report-kpis mb-3">
+        <article class="report-kpi">
+            <div class="label">Total Project Budget</div>
+            <div class="value">${{ "%.2f"|format(total_budget or 0) }}</div>
+        </article>
+        <article class="report-kpi">
+            <div class="label">Committed Spend</div>
+            <div class="value">${{ "%.2f"|format(total_committed or 0) }}</div>
+        </article>
+        <article class="report-kpi">
+            <div class="label">Over-Budget Projects</div>
+            <div class="value">{{ over_budget_projects or 0 }}</div>
+        </article>
+        <article class="report-kpi">
+            <div class="label">Pending &gt; 7 Days</div>
+            <div class="value">{{ overdue_pending['total'] or 0 }}</div>
+        </article>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <div class="card shadow h-100">
+                <div class="card-header bg-dark text-white">
+                    <h5 class="card-title mb-0">Project Budget Integrity</h5>
+                </div>
+                <div class="table-responsive table-scroll table-scroll-md">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Project</th>
+                                <th>Budget</th>
+                                <th>Committed</th>
+                                <th>Utilization</th>
+                                <th>Variance</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in project_audit %}
+                            <tr>
+                                <td>{{ row['project_name'] }}</td>
+                                <td>${{ "%.2f"|format(row['budget'] or 0) }}</td>
+                                <td>${{ "%.2f"|format(row['committed'] or 0) }}</td>
+                                <td>
+                                    {{ "%.2f"|format(row['utilization_percent'] or 0) }}%
+                                    {% if row['is_over_budget'] %}
+                                    <span class="badge bg-danger ms-1">Over</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if row['variance'] < 0 %}
+                                    <span class="text-danger">${{ "%.2f"|format(row['variance']) }}</span>
+                                    {% else %}
+                                    <span class="text-success">${{ "%.2f"|format(row['variance']) }}</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                            {% if not project_audit %}
+                            <tr>
+                                <td colspan="5" class="text-center text-muted py-3">No project data available.</td>
+                            </tr>
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card shadow h-100">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="card-title mb-0">Category Financial Footprint</h5>
+                </div>
+                <div class="table-responsive table-scroll table-scroll-md">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Category</th>
+                                <th>Requests</th>
+                                <th>Total</th>
+                                <th>Pending</th>
+                                <th>Approved</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in category_audit %}
+                            <tr>
+                                <td>{{ row['category'] }}</td>
+                                <td>{{ row['total_requests'] }}</td>
+                                <td>${{ "%.2f"|format(row['total_amount'] or 0) }}</td>
+                                <td>${{ "%.2f"|format(row['pending_amount'] or 0) }}</td>
+                                <td>${{ "%.2f"|format(row['approved_amount'] or 0) }}</td>
+                            </tr>
+                            {% endfor %}
+                            {% if not category_audit %}
+                            <tr>
+                                <td colspan="5" class="text-center text-muted py-3">No category data available.</td>
+                            </tr>
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mt-1">
+        <div class="col-lg-7">
+            <div class="card shadow">
+                <div class="card-header bg-warning text-dark">
+                    <h5 class="card-title mb-0">High-Risk Expense Signals</h5>
+                </div>
+                <div class="table-responsive table-scroll">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>ID</th>
+                                <th>Employee</th>
+                                <th>Project</th>
+                                <th>Amount</th>
+                                <th>Status</th>
+                                <th>Receipt</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in anomaly_expenses %}
+                            <tr>
+                                <td>#{{ row['id'] }}</td>
+                                <td>{{ row['employee'] or 'Unknown' }}</td>
+                                <td>{{ row['project_name'] }}</td>
+                                <td>${{ "%.2f"|format(row['amount'] or 0) }}</td>
+                                <td><span class="badge bg-secondary">{{ row['status']|title }}</span></td>
+                                <td>
+                                    {% if row['receipt_path'] %}
+                                    <span class="badge bg-success">Attached</span>
+                                    {% else %}
+                                    <span class="badge bg-danger">Missing</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                            {% if not anomaly_expenses %}
+                            <tr>
+                                <td colspan="6" class="text-center text-muted py-3">No high-risk signals detected.</td>
+                            </tr>
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card shadow mb-3">
+                <div class="card-header bg-danger text-white">
+                    <h5 class="card-title mb-0">Duplicate Claim Clusters</h5>
+                </div>
+                <ul class="list-group list-group-flush">
+                    {% for row in duplicate_clusters %}
+                    <li class="list-group-item d-flex justify-content-between align-items-start">
+                        <div>
+                            <strong>{{ row['title'] }}</strong>
+                            <br><small>{{ row['expense_date'] }} · ${{ "%.2f"|format(row['amount'] or 0) }}</small>
+                        </div>
+                        <span class="badge bg-danger">x{{ row['duplicates'] }}</span>
+                    </li>
+                    {% endfor %}
+                    {% if not duplicate_clusters %}
+                    <li class="list-group-item text-muted">No duplicate clusters detected.</li>
+                    {% endif %}
+                </ul>
+            </div>
+
+            <div class="card shadow">
+                <div class="card-header bg-info text-white">
+                    <h5 class="card-title mb-0">Control Summary</h5>
+                </div>
+                <div class="card-body">
+                    <p class="mb-2"><strong>Overdue Pending:</strong> {{ overdue_pending['total'] or 0 }} request(s)</p>
+                    <p class="mb-2"><strong>Overdue Pending Amount:</strong> ${{ "%.2f"|format(overdue_pending['total_amount'] or 0) }}</p>
+                    <p class="mb-2"><strong>Missing Receipts:</strong> {{ missing_receipts['total'] or 0 }} request(s)</p>
+                    <p class="mb-0"><strong>Missing Receipt Amount:</strong> ${{ "%.2f"|format(missing_receipts['total_amount'] or 0) }}</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

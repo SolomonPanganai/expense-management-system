@@ -1,0 +1,340 @@
+{% extends "base.html" %}
+
+{% block title %}Audit Logs - Expense Management System{% endblock %}
+
+{% block content %}
+<section class="content-header">
+    <div>
+        <h1><i class="fas fa-shield-alt"></i> Audit Logs</h1>
+        <p>Complete activity stream for security compliance and forensic review.</p>
+    </div>
+</section>
+
+<section class="content-body">
+
+    <div class="alert alert-info" role="alert">
+        <i class="fas fa-info-circle"></i>
+        <strong>Compliance Notice:</strong> These logs are maintained for security auditing and regulatory compliance. 
+        All user actions are recorded and retained according to security policies.
+    </div>
+
+    {% if logs %}
+    {% set ns = namespace(actions=[], statuses=[]) %}
+    {% for log in logs %}
+        {% if log['action'] and log['action'] not in ns.actions %}
+            {% set ns.actions = ns.actions + [log['action']] %}
+        {% endif %}
+        {% if log['status'] and log['status'] not in ns.statuses %}
+            {% set ns.statuses = ns.statuses + [log['status']] %}
+        {% endif %}
+    {% endfor %}
+
+    <div class="card shadow table-compact table-static-shell">
+        <div class="card-header">
+            <div class="row align-items-center">
+                <div class="col-md-8">
+                    <h5 class="card-title mb-0">Activity Logs</h5>
+                </div>
+                <div class="col-md-4 text-end">
+                    <a class="btn btn-sm btn-primary" href="{{ url_for('view_financial_audit') }}">
+                        <i class="fas fa-balance-scale"></i> Financial Audit
+                    </a>
+                    {% if attendance_ready %}
+                    <form method="POST" action="{{ url_for('attend_suspicious_audit_logs') }}" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button class="btn btn-sm btn-warning" type="submit">
+                            <i class="fas fa-check-double"></i>
+                            Attend Suspicious
+                            {% if unattended_suspicious_count %}
+                            ({{ unattended_suspicious_count }})
+                            {% endif %}
+                        </button>
+                    </form>
+                    {% endif %}
+                    <button class="btn btn-sm btn-secondary" onclick="window.print()">
+                        <i class="fas fa-print"></i> Print
+                    </button>
+                    <button class="btn btn-sm btn-secondary" onclick="exportLogs()">
+                        <i class="fas fa-download"></i> Export CSV
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="table-tools table-tools-fixed">
+            <div class="tool-item search">
+                <label class="tool-label" for="auditSearch">Search</label>
+                <input type="text" id="auditSearch" class="form-control form-control-sm" placeholder="User, action, details, resource...">
+            </div>
+            <div class="tool-item">
+                <label class="tool-label" for="auditActionFilter">Action</label>
+                <select id="auditActionFilter" class="form-select form-select-sm">
+                    <option value="">All Actions</option>
+                    {% for action in ns.actions %}
+                    <option value="{{ action|lower }}">{{ action }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="tool-item">
+                <label class="tool-label" for="auditStatusFilter">Status</label>
+                <select id="auditStatusFilter" class="form-select form-select-sm">
+                    <option value="">All Statuses</option>
+                    {% for status in ns.statuses %}
+                    <option value="{{ status|lower }}">{{ status|title }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="tool-meta" id="auditVisibleCount">Showing {{ logs|length }} of {{ logs|length }}</div>
+        </div>
+        <div class="table-responsive table-scroll table-scroll-xl">
+            <table class="table table-sm mb-0" id="auditLogsTable">
+                <thead class="table-light">
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>User</th>
+                        <th>Action</th>
+                        <th>Resource</th>
+                        <th>IP Address</th>
+                        <th>Location</th>
+                        <th>Status</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for log in logs %}
+                    <tr
+                        data-search="{{ ((log['username'] or '') ~ ' ' ~ (log['action'] or '') ~ ' ' ~ (log['resource'] or '') ~ ' ' ~ (log['details'] or '') ~ ' ' ~ (log['location'] or ''))|lower }}"
+                        data-action="{{ (log['action'] or '')|lower }}"
+                        data-status="{{ (log['status'] or '')|lower }}"
+                    >
+                        <td>
+                            <small class="text-muted">
+                                <i class="fas fa-clock"></i> {{ log['timestamp'] }}
+                            </small>
+                        </td>
+                        <td>
+                            <strong>{{ log['username'] }}</strong><br>
+                            <small class="text-muted">ID: {{ log['user_id'] }}</small>
+                        </td>
+                        <td>
+                            {% if log['action'] == 'LOGIN' %}
+                                <span class="badge bg-success">
+                                    <i class="fas fa-sign-in-alt"></i> {{ log['action'] }}
+                                </span>
+                            {% elif log['action'] == 'LOGOUT' %}
+                                <span class="badge bg-info">
+                                    <i class="fas fa-sign-out-alt"></i> {{ log['action'] }}
+                                </span>
+                            {% elif log['action'] == 'LOGIN_FAILED' %}
+                                <span class="badge bg-danger">
+                                    <i class="fas fa-exclamation-circle"></i> {{ log['action'] }}
+                                </span>
+                            {% elif log['action'] == 'CREATE' %}
+                                <span class="badge bg-primary">
+                                    <i class="fas fa-plus-circle"></i> {{ log['action'] }}
+                                </span>
+                            {% elif log['action'] == 'UPDATE' %}
+                                <span class="badge bg-warning text-dark">
+                                    <i class="fas fa-edit"></i> {{ log['action'] }}
+                                </span>
+                            {% elif log['action'] == 'DELETE' %}
+                                <span class="badge bg-danger">
+                                    <i class="fas fa-trash"></i> {{ log['action'] }}
+                                </span>
+                            {% elif log['action'] == 'APPROVE' %}
+                                <span class="badge bg-success">
+                                    <i class="fas fa-check-circle"></i> {{ log['action'] }}
+                                </span>
+                            {% elif log['action'] == 'REJECT' %}
+                                <span class="badge bg-danger">
+                                    <i class="fas fa-times-circle"></i> {{ log['action'] }}
+                                </span>
+                            {% elif log['action'] == 'VIEW' %}
+                                <span class="badge bg-secondary">
+                                    <i class="fas fa-eye"></i> {{ log['action'] }}
+                                </span>
+                            {% else %}
+                                <span class="badge bg-secondary">{{ log['action'] }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <code>{{ log['resource'] }}</code>
+                        </td>
+                        <td>
+                            <small class="text-muted">
+                                <i class="fas fa-network-wired"></i> {{ log['ip_address'] }}
+                            </small>
+                        </td>
+                        <td>
+                            <small class="text-muted">{{ log['location'] or 'Unknown' }}</small>
+                        </td>
+                        <td>
+                            {% if attendance_ready and log.get('attended') %}
+                                <span class="badge bg-primary">Attended</span>
+                            {% elif log['status'] == 'success' %}
+                                <span class="badge bg-success">Success</span>
+                            {% elif log['status'] == 'failure' %}
+                                <span class="badge bg-danger">Failure</span>
+                            {% else %}
+                                <span class="badge bg-secondary">{{ log['status']|title }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if log['details'] %}
+                                <small class="text-muted" title="{{ log['details'] }}">
+                                    {{ log['details'][:50] }}{% if log['details']|length > 50 %}...{% endif %}
+                                </small>
+                            {% else %}
+                                <small class="text-muted">—</small>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Pagination -->
+    <nav aria-label="Page navigation" class="mt-4">
+        <ul class="pagination justify-content-center">
+            {% if page > 1 %}
+            <li class="page-item">
+                <a class="page-link" href="{{ url_for('view_audit_logs', page=page-1) }}">Previous</a>
+            </li>
+            {% else %}
+            <li class="page-item disabled">
+                <span class="page-link">Previous</span>
+            </li>
+            {% endif %}
+
+            {% for p in range(1, total_pages + 1) %}
+                {% if p == page %}
+                <li class="page-item active">
+                    <span class="page-link">{{ p }}</span>
+                </li>
+                {% else %}
+                <li class="page-item">
+                    <a class="page-link" href="{{ url_for('view_audit_logs', page=p) }}">{{ p }}</a>
+                </li>
+                {% endif %}
+            {% endfor %}
+
+            {% if page < total_pages %}
+            <li class="page-item">
+                <a class="page-link" href="{{ url_for('view_audit_logs', page=page+1) }}">Next</a>
+            </li>
+            {% else %}
+            <li class="page-item disabled">
+                <span class="page-link">Next</span>
+            </li>
+            {% endif %}
+        </ul>
+    </nav>
+
+    {% else %}
+    <div class="alert alert-info" role="alert">
+        <i class="fas fa-info-circle"></i> No audit logs found.
+    </div>
+    {% endif %}
+
+    <div class="alert alert-warning mt-4" role="alert">
+        <h6 class="alert-heading">
+            <i class="fas fa-key"></i> Audit Log Information
+        </h6>
+        <ul class="mb-0 ps-3">
+            <li><strong>Retention:</strong> Logs are retained for security and compliance purposes</li>
+            <li><strong>Access:</strong> Audit officers and administrators can view these logs</li>
+            <li><strong>Actions Tracked:</strong> Login, logout, create, update, delete, approve, reject, view</li>
+            <li><strong>Data Captured:</strong> Timestamp, user, action, resource, IP address, status, details</li>
+        </ul>
+    </div>
+</section>
+
+<script>
+function applyAuditFilters() {
+    const searchInput = document.getElementById('auditSearch');
+    const actionFilter = document.getElementById('auditActionFilter');
+    const statusFilter = document.getElementById('auditStatusFilter');
+    const rows = Array.from(document.querySelectorAll('#auditLogsTable tbody tr'));
+    const counter = document.getElementById('auditVisibleCount');
+
+    if (!searchInput || !actionFilter || !statusFilter || !counter) {
+        return;
+    }
+
+    const query = (searchInput.value || '').toLowerCase().trim();
+    const action = (actionFilter.value || '').toLowerCase();
+    const status = (statusFilter.value || '').toLowerCase();
+
+    let visibleCount = 0;
+    rows.forEach((row) => {
+        const rowSearch = row.dataset.search || '';
+        const rowAction = row.dataset.action || '';
+        const rowStatus = row.dataset.status || '';
+        const matchesQuery = !query || rowSearch.includes(query);
+        const matchesAction = !action || rowAction === action;
+        const matchesStatus = !status || rowStatus === status;
+        const isVisible = matchesQuery && matchesAction && matchesStatus;
+        row.style.display = isVisible ? '' : 'none';
+        if (isVisible) {
+            visibleCount += 1;
+        }
+    });
+
+    counter.textContent = `Showing ${visibleCount} of ${rows.length}`;
+}
+
+function exportLogs() {
+    const table = document.getElementById('auditLogsTable');
+    if (!table) {
+        return;
+    }
+
+    let csv = [];
+    
+    // Get headers
+    const headers = [];
+    table.querySelectorAll('thead th').forEach(th => {
+        headers.push(th.innerText);
+    });
+    csv.push(headers.join(','));
+    
+    // Get rows
+    table.querySelectorAll('tbody tr').forEach(tr => {
+        const row = [];
+        tr.querySelectorAll('td').forEach(td => {
+            row.push('"' + td.innerText.replace(/"/g, '""') + '"');
+        });
+        csv.push(row.join(','));
+    });
+    
+    // Download
+    const blob = new Blob([csv.join('\n')], { type: 'text/csv' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'audit_logs_' + new Date().toISOString().split('T')[0] + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.getElementById('auditSearch');
+    const actionFilter = document.getElementById('auditActionFilter');
+    const statusFilter = document.getElementById('auditStatusFilter');
+
+    if (!searchInput || !actionFilter || !statusFilter) {
+        return;
+    }
+
+    [searchInput, actionFilter, statusFilter].forEach((el) => {
+        el.addEventListener('input', applyAuditFilters);
+        el.addEventListener('change', applyAuditFilters);
+    });
+
+    applyAuditFilters();
+});
+</script>
+{% endblock %}

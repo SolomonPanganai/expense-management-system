@@ -1,0 +1,258 @@
+{% extends "base.html" %}
+
+{% block title %}Manage Users - Expense Management System{% endblock %}
+
+{% block content %}
+<section class="content-header">
+    <div>
+        <h1><i class="fas fa-users"></i> User Management</h1>
+        <p>Manage employee accounts, role assignments, and account lifecycle controls.</p>
+    </div>
+</section>
+
+<section class="content-body">
+
+    {% if users %}
+    {% set ns = namespace(departments=[], branches=[]) %}
+    {% for user in users %}
+        {% if user['department'] and user['department'] not in ns.departments %}
+            {% set ns.departments = ns.departments + [user['department']] %}
+        {% endif %}
+        {% if user['branch'] and user['branch'] not in ns.branches %}
+            {% set ns.branches = ns.branches + [user['branch']] %}
+        {% endif %}
+    {% endfor %}
+
+    <div class="card shadow table-compact table-static-shell">
+        <div class="card-header">
+            <h5 class="card-title mb-0">System Users (Total: {{ users|length }})</h5>
+        </div>
+        <div class="table-tools table-tools-fixed">
+            <div class="tool-item search">
+                <label class="tool-label" for="userSearch">Search</label>
+                <input type="text" id="userSearch" class="form-control form-control-sm" placeholder="Name, email, department...">
+            </div>
+            <div class="tool-item">
+                <label class="tool-label" for="userRoleFilter">Role</label>
+                <select id="userRoleFilter" class="form-select form-select-sm">
+                    <option value="">All Roles</option>
+                    <option value="employee">Employee</option>
+                    <option value="line_manager">Line Manager</option>
+                    <option value="finance_manager">Finance Manager</option>
+                    <option value="audit_officer">Audit Officer</option>
+                    <option value="administrator">Administrator</option>
+                </select>
+            </div>
+            <div class="tool-item">
+                <label class="tool-label" for="userStatusFilter">Status</label>
+                <select id="userStatusFilter" class="form-select form-select-sm">
+                    <option value="">All Statuses</option>
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                </select>
+            </div>
+            <div class="tool-item">
+                <label class="tool-label" for="userBranchFilter">Branch</label>
+                <select id="userBranchFilter" class="form-select form-select-sm">
+                    <option value="">All Branches</option>
+                    {% for branch in ns.branches %}
+                    <option value="{{ branch|lower }}">{{ branch }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="tool-meta" id="userVisibleCount">Showing {{ users|length }} of {{ users|length }}</div>
+        </div>
+        <div class="table-responsive table-scroll">
+            <table class="table table-hover table-sm mb-0" id="usersTable">
+                <thead class="table-light">
+                    <tr>
+                        <th>Username</th>
+                        <th>Surname</th>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th>Department</th>
+                        <th>Branch</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for user in users %}
+                    <tr
+                        data-search="{{ (user['username'] ~ ' ' ~ (user['surname'] or '') ~ ' ' ~ user['email'] ~ ' ' ~ (user['department'] or '') ~ ' ' ~ (user['branch'] or ''))|lower }}"
+                        data-role="{{ role_label(user['role'])|lower|replace(' ', '_') }}"
+                        data-status="{{ (user['status'] or ('active' if user['is_active'] else 'inactive'))|lower }}"
+                        data-branch="{{ (user['branch'] or '')|lower }}"
+                    >
+                        <td>
+                            <strong>{{ user['username'] }}</strong>
+                        </td>
+                        <td>
+                            {{ user['surname'] or '—' }}
+                        </td>
+                        <td>
+                            <small>{{ user['email'] }}</small>
+                        </td>
+                        <td>
+                            <form method="POST" action="{{ url_for('change_user_role', user_id=user['id']) }}" style="display:inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <select name="role" class="form-select form-select-sm" onchange="this.form.submit();">
+                                    <option value="employee" {% if user['role'] == 'employee' %}selected{% endif %}>Employee</option>
+                                    <option value="line_manager" {% if user['role'] in ['line_manager', 'manager'] %}selected{% endif %}>Line Manager</option>
+                                    <option value="finance_manager" {% if user['role'] == 'finance_manager' %}selected{% endif %}>Finance Manager</option>
+                                    <option value="audit_officer" {% if user['role'] == 'audit_officer' %}selected{% endif %}>Audit Officer</option>
+                                    <option value="administrator" {% if user['role'] in ['administrator', 'admin'] %}selected{% endif %}>Administrator</option>
+                                </select>
+                            </form>
+                        </td>
+                        <td>
+                            {{ user['department'] or 'Not Assigned' }}
+                        </td>
+                        <td>
+                            {{ user['branch'] or 'Not Assigned' }}
+                        </td>
+                        <td>
+                            {% if user['is_active'] %}
+                                <span class="badge bg-success">
+                                    <i class="fas fa-check-circle"></i> Active
+                                </span>
+                            {% else %}
+                                <span class="badge bg-danger">
+                                    <i class="fas fa-times-circle"></i> Inactive
+                                </span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <small class="text-muted">{{ user['created_at'] }}</small>
+                        </td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-info" data-bs-toggle="modal" data-bs-target="#viewUserModal{{ user['id'] }}">
+                                <i class="fas fa-eye"></i> View
+                            </button>
+                            {% if user['id'] != session.get('id') %}
+                            <form method="POST" action="{{ url_for('toggle_user_active', user_id=user['id']) }}" style="display:inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm {% if user['is_active'] %}btn-outline-warning{% else %}btn-outline-success{% endif %}">
+                                    <i class="fas {% if user['is_active'] %}fa-user-slash{% else %}fa-user-check{% endif %}"></i>
+                                    {% if user['is_active'] %}Deactivate{% else %}Activate{% endif %}
+                                </button>
+                            </form>
+                            <form method="POST" action="{{ url_for('admin_reset_user_password', user_id=user['id']) }}" style="display:inline;" onsubmit="return confirm('Reset password for this user?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                    <i class="fas fa-key"></i> Reset Password
+                                </button>
+                            </form>
+                            <form method="POST" action="{{ url_for('delete_user', user_id=user['id']) }}" style="display:inline;" onsubmit="return confirm('Delete this user account? This action cannot be undone.');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                    <i class="fas fa-trash"></i> Delete
+                                </button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+
+                    <!-- View User Modal -->
+                    <div class="modal fade" id="viewUserModal{{ user['id'] }}" tabindex="-1">
+                        <div class="modal-dialog">
+                            <div class="modal-content">
+                                <div class="modal-header bg-info text-white">
+                                    <h5 class="modal-title">User Details</h5>
+                                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                                </div>
+                                <div class="modal-body">
+                                    <p><strong>Name:</strong> {{ user['username'] }}</p>
+                                    <p><strong>Surname:</strong> {{ user['surname'] or 'Not Provided' }}</p>
+                                    <p><strong>Email:</strong> {{ user['email'] }}</p>
+                                    <p><strong>Role:</strong> {{ role_label(user['role']) }}</p>
+                                    <p><strong>Department:</strong> {{ user['department'] or 'Not Assigned' }}</p>
+                                    <p><strong>Branch:</strong> {{ user['branch'] or 'Not Assigned' }}</p>
+                                    <p><strong>Phone:</strong> {{ user['phone_number'] or 'Not Provided' }}</p>
+                                    <p><strong>Status:</strong> {{ user['status']|default('active')|title }}</p>
+                                    <p><strong>Created:</strong> {{ user['created_at'] }}</p>
+                                    <p><strong>Last Login:</strong> {{ user['last_login'] or 'Never' }}</p>
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% else %}
+    <div class="alert alert-info" role="alert">
+        <i class="fas fa-info-circle"></i> No users found.
+    </div>
+    {% endif %}
+
+    <div class="alert alert-info mt-4" role="alert">
+        <h6 class="alert-heading">
+            <i class="fas fa-shield-alt"></i> Administrative Controls
+        </h6>
+        <p class="mb-2">As an administrator, you can:</p>
+        <ul class="mb-0 ps-3">
+            <li>Assign and change user roles (Employee, Line Manager, Finance Manager, Audit Officer, Administrator)</li>
+            <li>Monitor user activities through audit logs</li>
+            <li>Manage user accounts and permissions</li>
+            <li>Ensure compliance with security policies</li>
+        </ul>
+    </div>
+</section>
+
+{% if users %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.getElementById('userSearch');
+    const roleFilter = document.getElementById('userRoleFilter');
+    const statusFilter = document.getElementById('userStatusFilter');
+    const branchFilter = document.getElementById('userBranchFilter');
+    const rows = Array.from(document.querySelectorAll('#usersTable tbody tr'));
+    const counter = document.getElementById('userVisibleCount');
+
+    if (!searchInput || !roleFilter || !statusFilter || !branchFilter || !counter) {
+        return;
+    }
+
+    function applyUserFilters() {
+        const query = (searchInput.value || '').toLowerCase().trim();
+        const role = (roleFilter.value || '').toLowerCase();
+        const status = (statusFilter.value || '').toLowerCase();
+        const branch = (branchFilter.value || '').toLowerCase();
+
+        let visibleCount = 0;
+        rows.forEach((row) => {
+            const rowSearch = row.dataset.search || '';
+            const rowRole = row.dataset.role || '';
+            const rowStatus = row.dataset.status || '';
+            const rowBranch = row.dataset.branch || '';
+            const matchesQuery = !query || rowSearch.includes(query);
+            const matchesRole = !role || rowRole === role;
+            const matchesStatus = !status || rowStatus === status;
+            const matchesBranch = !branch || rowBranch === branch;
+            const isVisible = matchesQuery && matchesRole && matchesStatus && matchesBranch;
+
+            row.style.display = isVisible ? '' : 'none';
+            if (isVisible) {
+                visibleCount += 1;
+            }
+        });
+
+        counter.textContent = `Showing ${visibleCount} of ${rows.length}`;
+    }
+
+    [searchInput, roleFilter, statusFilter, branchFilter].forEach((el) => {
+        el.addEventListener('input', applyUserFilters);
+        el.addEventListener('change', applyUserFilters);
+    });
+
+    applyUserFilters();
+});
+</script>
+{% endif %}
+{% endblock %}

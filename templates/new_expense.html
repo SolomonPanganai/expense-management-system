@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+
+{% block title %}Submit Expense - Expense Management System{% endblock %}
+
+{% block content %}
+<section class="content-header">
+    <div>
+        <h1><i class="fas fa-plus-circle"></i> Submit New Expense</h1>
+        <p>Create an expense request and assign it to a project for review workflow.</p>
+    </div>
+    <div class="header-actions">
+        <a href="{{ url_for('view_expenses') }}" class="btn btn-outline-primary">
+            <i class="fas fa-list"></i> View Expenses
+        </a>
+    </div>
+</section>
+
+<section class="content-body">
+    <div class="row justify-content-center">
+        <div class="col-xl-9 col-lg-10">
+            <div class="card shadow">
+                <div class="card-header bg-primary text-white">
+                    <h4 class="card-title mb-0">
+                        <i class="fas fa-plus-circle"></i> Submit New Expense
+                    </h4>
+                </div>
+                <div class="card-body p-4">
+                    <form method="post" action="{{ url_for('new_expense') }}" enctype="multipart/form-data" id="expenseForm">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="mb-3">
+                            <label for="title" class="form-label">Expense Title <span class="text-danger">*</span></label>
+                            <input 
+                                type="text" 
+                                class="form-control" 
+                                id="title" 
+                                name="title" 
+                                required 
+                                placeholder="e.g., Office Supplies"
+                                minlength="3"
+                                maxlength="255"
+                            >
+                            <small class="form-text text-muted">Brief description of the expense</small>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="description" class="form-label">Description <span class="text-danger">*</span></label>
+                            <textarea 
+                                class="form-control" 
+                                id="description" 
+                                name="description" 
+                                required 
+                                rows="4"
+                                placeholder="Provide detailed information about the expense..."
+                                minlength="10"
+                                maxlength="1000"
+                            ></textarea>
+                            <small class="form-text text-muted">Detailed explanation of why this expense is necessary</small>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="amount" class="form-label">Amount (USD) <span class="text-danger">*</span></label>
+                                    <div class="input-group">
+                                        <span class="input-group-text">$</span>
+                                        <input 
+                                            type="number" 
+                                            class="form-control" 
+                                            id="amount" 
+                                            name="amount" 
+                                            required 
+                                            step="0.01"
+                                            min="0.01"
+                                            placeholder="0.00"
+                                        >
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label for="category_id" class="form-label">Category <span class="text-danger">*</span></label>
+                                    <select class="form-select" id="category_id" name="category_id" required>
+                                        <option value="">-- Select Category --</option>
+                                        {% for category in categories %}
+                                        <option
+                                            value="{{ category['id'] }}"
+                                            data-requires-project="{{ 1 if category['requires_project'] else 0 }}"
+                                            {% if request.form.get('category_id') == (category['id']|string) %}selected{% endif %}
+                                        >
+                                            {{ category['category_name'] }}{% if not category['requires_project'] %} (General){% endif %}
+                                        </option>
+                                        {% endfor %}
+                                    </select>
+                                    <small class="form-text text-muted">General categories (for example, transport) can be submitted without selecting a project.</small>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="expense_date" class="form-label">Expense Date <span class="text-danger">*</span></label>
+                            <input 
+                                type="date" 
+                                class="form-control" 
+                                id="expense_date" 
+                                name="expense_date" 
+                                required
+                            >
+                            <small class="form-text text-muted">When was this expense incurred?</small>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="project_id" class="form-label">Project <span id="projectRequiredMark" class="text-danger">*</span></label>
+                            <select class="form-select" id="project_id" name="project_id" required>
+                                <option value="">-- Select Project (or leave blank for general categories) --</option>
+                                {% for project in projects %}
+                                <option
+                                    value="{{ project['id'] }}"
+                                    data-category-id="{{ project['category_id'] or '' }}"
+                                    {% if request.form.get('project_id') == (project['id']|string) %}selected{% endif %}
+                                >
+                                    {{ project['project_name'] }}{% if project['category_name'] and project['category_name'] != 'Unspecified' %} · {{ project['category_name'] }}{% endif %}
+                                </option>
+                                {% endfor %}
+                            </select>
+                            <small class="form-text text-muted" id="projectHelpText">Expense requests must be allocated to an active project.</small>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="receipt" class="form-label">Receipt/Attachment (Optional)</label>
+                            <input 
+                                type="file" 
+                                class="form-control" 
+                                id="receipt" 
+                                name="receipt"
+                                accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                            >
+                            <small class="form-text text-muted">
+                                Upload supporting documents (PDF, image, or document files)
+                            </small>
+                        </div>
+
+                        <div class="alert alert-info small" role="alert">
+                            <i class="fas fa-info-circle"></i>
+                            <strong>Privacy Notice:</strong> Your expense submission will be reviewed by authorized personnel only. 
+                            Your personal data will be processed securely and in accordance with our privacy policy.
+                        </div>
+
+                        <div class="form-check mb-3">
+                            <input 
+                                type="checkbox" 
+                                class="form-check-input" 
+                                id="accuracy" 
+                                name="accuracy"
+                                required
+                            >
+                            <label class="form-check-label" for="accuracy">
+                                I certify that this expense information is accurate and complete
+                            </label>
+                        </div>
+
+                        <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                            <a href="{{ url_for('view_expenses') }}" class="btn btn-secondary">
+                                <i class="fas fa-times"></i> Cancel
+                            </a>
+                            <button type="submit" class="btn btn-primary">
+                                <i class="fas fa-paper-plane"></i> Submit Expense
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="alert alert-warning mt-3 small">
+                <i class="fas fa-exclamation-triangle"></i>
+                <strong>Submission Guidelines:</strong>
+                <ul class="mb-0 mt-2">
+                    <li>Expenses must be submitted within 30 days of incurrence</li>
+                    <li>All information must be accurate and supported by receipts</li>
+                    <li>Personal expenses are not reimbursable</li>
+                    <li>A valid project allocation is required for expense tracking</li>
+                    <li>Line managers review requests first; high-value requests are escalated to finance managers</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+
+<script>
+// Set max date to today
+document.getElementById('expense_date').max = new Date().toISOString().split('T')[0];
+
+const categorySelect = document.getElementById('category_id');
+const projectSelect = document.getElementById('project_id');
+const projectRequiredMark = document.getElementById('projectRequiredMark');
+const projectHelpText = document.getElementById('projectHelpText');
+
+function syncProjectRequirement() {
+    const selectedOption = categorySelect.options[categorySelect.selectedIndex];
+    const requiresProject = selectedOption && selectedOption.dataset.requiresProject === '1';
+    projectSelect.required = requiresProject;
+    projectRequiredMark.style.visibility = requiresProject ? 'visible' : 'hidden';
+    projectHelpText.textContent = requiresProject
+        ? 'This category requires an active project allocation.'
+        : 'Project is optional for this general category.';
+}
+
+if (categorySelect) {
+    categorySelect.addEventListener('change', syncProjectRequirement);
+    syncProjectRequirement();
+}
+
+// Validate form before submission
+document.getElementById('expenseForm').addEventListener('submit', function(e) {
+    const amount = parseFloat(document.getElementById('amount').value);
+    const accuracy = document.getElementById('accuracy').checked;
+    
+    if (amount <= 0) {
+        e.preventDefault();
+        alert('Please enter a valid amount greater than 0');
+    }
+    
+    if (!accuracy) {
+        e.preventDefault();
+        alert('You must certify that the information is accurate');
+    }
+});
+</script>
+{% endblock %}

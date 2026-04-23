@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+
+{% block title %}Reports - Expense Management System{% endblock %}
+
+{% block content %}
+<section class="content-header">
+    <div>
+        <h1><i class="fas fa-chart-bar"></i> Expense Reports</h1>
+        <p>Analyze spending by category, status, and project allocations.</p>
+    </div>
+</section>
+
+<section class="content-body">
+    {% set total_spend = categories|sum(attribute='total') if categories else 0 %}
+    {% set total_requests = categories|sum(attribute='count') if categories else 0 %}
+    {% set total_projects = projects|length %}
+    {% set top_category = categories[0]['category'] if categories else 'N/A' %}
+
+    <div class="report-kpis">
+        <article class="report-kpi">
+            <div class="label">Total Spend</div>
+            <div class="value">${{ "%.2f"|format(total_spend) }}</div>
+        </article>
+        <article class="report-kpi">
+            <div class="label">Total Requests</div>
+            <div class="value">{{ total_requests }}</div>
+        </article>
+        <article class="report-kpi">
+            <div class="label">Projects Tracked</div>
+            <div class="value">{{ total_projects }}</div>
+        </article>
+        <article class="report-kpi">
+            <div class="label">Top Category</div>
+            <div class="value">{{ top_category }}</div>
+        </article>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-lg-4">
+            <div class="card shadow report-card-sm">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="card-title mb-0">By Category</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="categoryChart"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card shadow report-card-sm">
+                <div class="card-header bg-success text-white">
+                    <h5 class="card-title mb-0">By Status</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="statusChart"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card shadow report-card-sm">
+                <div class="card-header bg-dark text-white">
+                    <h5 class="card-title mb-0">By Project</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="projectChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mt-1">
+        <div class="col-lg-6">
+            <div class="card shadow">
+                <div class="card-header bg-light">
+                    <h5 class="card-title mb-0">Summary Table</h5>
+                </div>
+                <div class="table-responsive table-scroll table-scroll-md">
+                    <table class="table table-hover table-sm mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Category</th>
+                                <th>Count</th>
+                                <th>Total Amount</th>
+                                <th>Average</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for cat in categories %}
+                            <tr>
+                                <td>{{ cat['category'] }}</td>
+                                <td>{{ cat['count'] }}</td>
+                                <td>${{ "%.2f"|format(cat['total']) }}</td>
+                                <td>${{ "%.2f"|format(cat['total'] / cat['count'] if cat['count'] > 0 else 0) }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card shadow">
+                <div class="card-header bg-light">
+                    <h5 class="card-title mb-0">Project Allocation Summary</h5>
+                </div>
+                <div class="table-responsive table-scroll table-scroll-md">
+                    <table class="table table-hover table-sm mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Project</th>
+                                <th>Count</th>
+                                <th>Total Amount</th>
+                                <th>Average</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for project in projects %}
+                            <tr>
+                                <td>{{ project['project_name'] }}</td>
+                                <td>{{ project['count'] }}</td>
+                                <td>${{ "%.2f"|format(project['total']) }}</td>
+                                <td>${{ "%.2f"|format(project['total'] / project['count'] if project['count'] > 0 else 0) }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const categoryData = {{ categories|tojson }};
+    const statusData = {{ statuses|tojson }};
+    const projectData = {{ projects|tojson }};
+    
+    // Category Chart
+    new Chart(document.getElementById('categoryChart'), {
+        type: 'pie',
+        data: {
+            labels: categoryData.map(d => d.category),
+            datasets: [{
+                data: categoryData.map(d => d.total),
+                backgroundColor: ['#0d6efd', '#198754', '#dc3545', '#ffc107', '#0dcaf0', '#6f42c1']
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { position: 'bottom' }
+            }
+        }
+    });
+    
+    // Status Chart
+    new Chart(document.getElementById('statusChart'), {
+        type: 'doughnut',
+        data: {
+            labels: statusData.map(d => d.status),
+            datasets: [{
+                data: statusData.map(d => d.count),
+                backgroundColor: ['#ffc107', '#198754', '#dc3545']
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { position: 'bottom' }
+            }
+        }
+    });
+
+    // Project Chart
+    new Chart(document.getElementById('projectChart'), {
+        type: 'bar',
+        data: {
+            labels: projectData.map(d => d.project_name),
+            datasets: [{
+                label: 'Total Amount',
+                data: projectData.map(d => d.total),
+                backgroundColor: '#495057'
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false }
+            },
+            scales: {
+                x: {
+                    ticks: { color: '#cfe3f6' },
+                    grid: { color: 'rgba(255,255,255,0.08)' }
+                },
+                y: {
+                    ticks: { color: '#cfe3f6' },
+                    grid: { color: 'rgba(255,255,255,0.08)' }
+                }
+            }
+        }
+    });
+});
+</script>
+{% endblock %}

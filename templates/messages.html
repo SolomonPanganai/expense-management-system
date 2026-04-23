@@ -1,0 +1,832 @@
+{% extends "base.html" %}
+
+{% block title %}Messages - Expense Management System{% endblock %}
+
+{% block content %}
+<section class="messages-page-shell">
+<section class="content-header">
+    <div>
+        <h1><i class="fas fa-comments"></i> Team Messages</h1>
+        <p>Collaborate with direct and group conversations, then broadcast targeted announcements.</p>
+    </div>
+</section>
+
+<section class="content-body messages-view">
+    <div class="messages-tab-strip mb-2">
+        <a class="btn btn-sm {% if active_tab == 'chat' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{{ url_for('messages_center', tab='chat') }}">
+            <i class="fas fa-comments"></i> Chat
+        </a>
+        <a class="btn btn-sm {% if active_tab == 'announcement' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{{ url_for('messages_center', tab='announcement') }}">
+            <i class="fas fa-bullhorn"></i> Announcements
+        </a>
+    </div>
+
+    {% if active_tab == 'chat' %}
+    <div class="chat-workspace">
+        <aside class="chat-sidebar-panel">
+            <section class="chat-panel-card chat-start-panel">
+                <header class="chat-panel-head">
+                    <div class="chat-start-headline">
+                        <h3><i class="fas fa-pen-to-square"></i> New Chat</h3>
+                        <button type="button" class="chat-start-toggle" id="toggleNewChatForm" aria-expanded="false">
+                            <i class="fas fa-plus"></i> Start
+                        </button>
+                    </div>
+                </header>
+                <div class="chat-panel-body d-none" id="createChatRoomBody">
+                    <form method="post" action="{{ url_for('create_chat_room') }}" id="createChatRoomForm" class="row g-2">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="col-12">
+                            <label class="form-label" for="conversationType">Conversation Type</label>
+                            <select class="form-select" id="conversationType" name="conversation_type">
+                                <option value="global">Global Team Chat</option>
+                                <option value="direct" selected>Direct Chat</option>
+                                <option value="group">Group Chat</option>
+                            </select>
+                        </div>
+
+                        <div class="col-12" id="directUserWrap">
+                            <label class="form-label" for="directUserId">Select User</label>
+                            <select class="form-select" id="directUserId" name="direct_user_id">
+                                <option value="">-- Choose User --</option>
+                                {% for user in available_users %}
+                                {% if user['id'] != session.get('id') %}
+                                <option value="{{ user['id'] }}">{{ user['username'] }}{% if user['surname'] %} {{ user['surname'] }}{% endif %} ({{ role_label(user['role']) }})</option>
+                                {% endif %}
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <div class="col-12 d-none" id="groupUsersWrap">
+                            <label class="form-label" for="groupUserIds">Group Members</label>
+                            <select class="form-select" id="groupUserIds" name="group_user_ids" multiple size="7">
+                                {% for user in available_users %}
+                                {% if user['id'] != session.get('id') %}
+                                <option value="{{ user['id'] }}">
+                                    {{ user['username'] }}{% if user['surname'] %} {{ user['surname'] }}{% endif %}
+                                    {% if user['department'] %}- {{ user['department'] }}{% endif %}
+                                </option>
+                                {% endif %}
+                                {% endfor %}
+                            </select>
+                            <small class="text-muted">Use Ctrl/Cmd to select multiple users.</small>
+                        </div>
+
+                        <div class="col-12 d-none" id="groupNameWrap">
+                            <label class="form-label" for="groupName">Group Name</label>
+                            <input class="form-control" id="groupName" name="group_name" maxlength="180" placeholder="Optional group name">
+                        </div>
+
+                        <div class="col-12 text-end">
+                            <button type="submit" class="btn btn-primary btn-sm chat-open-chat-btn">
+                                <i class="fas fa-arrow-right"></i> Open Chat
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+
+            <section class="chat-panel-card chat-room-panel-card">
+                <header class="chat-panel-head">
+                    <h3><i class="fas fa-layer-group"></i> My Chat Rooms</h3>
+                </header>
+                <div class="chat-room-search-wrap">
+                    <input type="text" class="form-control form-control-sm chat-room-search" id="chatRoomSearch" placeholder="Search room...">
+                </div>
+                <div class="chat-room-list" id="chatRoomList">
+                    {% if chat_rooms %}
+                        {% for room in chat_rooms %}
+                        <a
+                            class="chat-room-link {% if selected_room and room['id'] == selected_room['id'] %}active{% endif %} {% if room['unread_count'] %}has-unread{% endif %}"
+                            href="{{ url_for('messages_center', tab='chat', room=room['id']) }}"
+                            data-room-name="{{ room['room_name']|lower }}"
+                            data-room-type="{{ room['room_type']|lower }}"
+                        >
+                            <div class="chat-room-main">
+                                <div class="chat-room-identity">
+                                    <span class="chat-room-avatar">{{ (room.get('room_name') or 'C')[:1]|upper }}</span>
+                                    <div class="chat-room-copy">
+                                        <span class="chat-room-name">{{ room['room_name'] }}</span>
+                                        <small class="chat-room-preview">{{ room.get('last_message_preview') or 'No messages yet.' }}</small>
+                                    </div>
+                                </div>
+                                <div class="chat-room-meta">
+                                    <small class="chat-room-time">{{ room['last_activity'] }}</small>
+                                    {% if room['unread_count'] %}
+                                    <span class="chat-room-unread-count">{{ room['unread_count'] }}</span>
+                                    {% else %}
+                                    <span class="chat-room-unread-check" title="All caught up"><i class="fas fa-check-double"></i></span>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </a>
+                        {% endfor %}
+                    {% else %}
+                    <div class="chat-room-empty px-3 py-3 text-muted small">No chat rooms available yet.</div>
+                    {% endif %}
+                </div>
+                {% if chat_rooms %}
+                <p class="chat-room-empty px-3 py-2 text-muted small d-none" id="chatRoomEmpty">No chat rooms match your search.</p>
+                {% endif %}
+            </section>
+        </aside>
+
+        <section class="chat-thread-panel">
+            <header class="chat-thread-header">
+                {% if selected_room %}
+                <div class="chat-thread-identity">
+                    <span class="chat-thread-avatar">{{ (selected_room.get('room_name') or 'C')[:1]|upper }}</span>
+                    <div class="chat-thread-copy">
+                        <h3>{{ selected_room['room_name'] }}</h3>
+                        <p>
+                            {{ selected_room['room_type']|replace('_', ' ')|title }}
+                            {% if selected_room.get('member_count') %}
+                            &middot; {{ selected_room['member_count'] }} member{% if selected_room['member_count'] != 1 %}s{% endif %}
+                            {% endif %}
+                        </p>
+                    </div>
+                </div>
+                {% else %}
+                <h3><i class="fas fa-comments"></i> Chat Thread</h3>
+                <p>Select a room from the left to begin messaging.</p>
+                {% endif %}
+            </header>
+
+            <div class="chat-thread-scroll" id="chatFeed">
+                {% if selected_room and chat_messages %}
+                    {% set unread_boundary = namespace(inserted=False) %}
+                    {% for item in chat_messages %}
+                    {% if item.get('was_unread') and not unread_boundary.inserted %}
+                    <div class="chat-unread-divider">
+                        <span>New messages</span>
+                    </div>
+                    {% set unread_boundary.inserted = True %}
+                    {% endif %}
+                    {% set display_name = item['username'] ~ (' ' ~ item['surname'] if item['surname'] else '') %}
+                    {% set base_name = item['username'] or 'U' %}
+                    {% set initials = (base_name[0]|upper) ~ (item['surname'][0]|upper if item['surname'] else '') %}
+                    <article class="chat-message {% if item['sender_id'] == session.get('id') %}mine{% else %}theirs{% endif %} {% if item.get('was_unread') %}unread{% endif %}">
+                        <div class="chat-avatar">{{ initials }}</div>
+                        <div class="chat-bubble-wrap">
+                            <div class="chat-bubble-meta {% if item['sender_id'] == session.get('id') %}is-mine{% endif %}">
+                                <span class="chat-author">{{ display_name }}</span>
+                                {% if item['sender_id'] != session.get('id') %}
+                                <span class="chat-role">{{ role_label(item['role']) }}</span>
+                                {% endif %}
+                            </div>
+                            <div class="chat-bubble-shell">
+                                {% if item.get('message') %}
+                                <div class="chat-bubble">{{ item['message'] }}</div>
+                                {% endif %}
+                                {% if item.get('attachment_path') %}
+                                {% set attachment_name = item.get('attachment_name') or 'Attachment' %}
+                                {% set attachment_mime = (item.get('attachment_mime') or '').lower() %}
+                                {% set attachment_url = url_for('view_chat_attachment', message_id=item['id']) %}
+                                <div class="chat-attachment-card">
+                                    {% if attachment_mime.startswith('image/') %}
+                                    <a class="chat-attachment-image-link" href="{{ attachment_url }}" target="_blank" rel="noopener">
+                                        <img src="{{ attachment_url }}" alt="{{ attachment_name }}" class="chat-attachment-image">
+                                    </a>
+                                    <a class="chat-attachment-open" href="{{ attachment_url }}" target="_blank" rel="noopener">
+                                        <i class="fas fa-up-right-from-square"></i> Open image
+                                    </a>
+                                    {% elif attachment_mime.startswith('audio/') %}
+                                    <audio class="chat-attachment-audio" controls preload="metadata">
+                                        <source src="{{ attachment_url }}" type="{{ attachment_mime or 'audio/mpeg' }}">
+                                        Your browser does not support audio playback.
+                                    </audio>
+                                    <div class="chat-attachment-meta">
+                                        <i class="fas fa-wave-square"></i>
+                                        <span>{{ attachment_name }}</span>
+                                    </div>
+                                    {% else %}
+                                    <div class="chat-file-row">
+                                        <div class="chat-file-icon"><i class="fas fa-file-lines"></i></div>
+                                        <div class="chat-file-meta">
+                                            <span class="chat-file-name">{{ attachment_name }}</span>
+                                            <small class="chat-file-type">{{ attachment_mime or 'Attachment file' }}</small>
+                                        </div>
+                                        <a class="chat-attachment-open" href="{{ attachment_url }}" target="_blank" rel="noopener">Open</a>
+                                    </div>
+                                    {% endif %}
+                                </div>
+                                {% endif %}
+                                <div class="chat-bubble-footer">
+                                    <span class="chat-time">{{ item['created_at'] }}</span>
+                                    {% if item['sender_id'] == session.get('id') %}
+                                    <span class="chat-delivery-state" title="Delivered"><i class="fas fa-check-double"></i></span>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+                    {% endfor %}
+                {% elif selected_room %}
+                    <div class="chat-empty-state">
+                        <i class="fas fa-comment-dots"></i>
+                        <p>No messages in this room yet. Send the first one.</p>
+                    </div>
+                {% else %}
+                    <div class="chat-empty-state">
+                        <i class="fas fa-inbox"></i>
+                        <p>Open a room to view and send messages.</p>
+                    </div>
+                {% endif %}
+            </div>
+
+            <footer class="chat-composer-wrap">
+                {% if selected_room %}
+                <form method="post" action="{{ url_for('post_chat_message') }}" class="chat-composer" enctype="multipart/form-data">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="room_id" value="{{ selected_room['id'] }}">
+                    <input
+                        class="chat-attachment-input"
+                        type="file"
+                        id="chatAttachment"
+                        name="attachment"
+                        accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.mp3,.wav,.ogg,.m4a,.webm,image/*,audio/*"
+                    >
+                    <div class="chat-composer-row">
+                        <label class="chat-icon-btn chat-attach-btn" for="chatAttachment" title="Attach file">
+                            <i class="fas fa-plus"></i>
+                        </label>
+                        <button type="button" class="chat-icon-btn chat-record-btn" id="chatVoiceNoteButton" title="Record voice note" aria-label="Record voice note" aria-pressed="false">
+                            <i class="fas fa-microphone"></i>
+                        </button>
+                        <textarea class="form-control" id="chatMessageBox" name="message" rows="1" maxlength="1000" placeholder="Type a message"></textarea>
+                        <button type="submit" class="chat-send-btn" aria-label="Send message">
+                            <i class="fas fa-paper-plane"></i>
+                        </button>
+                    </div>
+                    <div class="chat-voice-status d-none" id="chatVoiceStatus" aria-live="polite"></div>
+                    <div class="chat-attachment-chip d-none" id="chatAttachmentChip">
+                        <i class="fas fa-file"></i>
+                        <span class="chat-attachment-name" id="chatAttachmentName">No file selected</span>
+                        <button type="button" class="chat-attachment-clear" id="clearChatAttachment" aria-label="Clear selected file">
+                            <i class="fas fa-xmark"></i>
+                        </button>
+                    </div>
+                </form>
+                {% else %}
+                <div class="chat-composer-disabled">Select a room to start typing.</div>
+                {% endif %}
+            </footer>
+        </section>
+    </div>
+    {% else %}
+    <div class="announcement-workspace">
+        <section class="announcement-compose-panel">
+            <header class="announcement-panel-head">
+                <h3><i class="fas fa-bullhorn"></i> Post Announcement</h3>
+            </header>
+            <div class="announcement-panel-body">
+                <form method="post" action="{{ url_for('post_announcement_message') }}" class="row g-3" id="announcementForm">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                    <div class="col-md-8">
+                        <label class="form-label" for="announce_subject">Title</label>
+                        <input class="form-control" id="announce_subject" name="subject" maxlength="160" placeholder="Optional title">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label" for="announce_expiry">Expires On</label>
+                        <input type="date" class="form-control" id="announce_expiry" name="expires_on">
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label" for="audienceType">Audience</label>
+                        <select class="form-select" id="audienceType" name="audience_type">
+                            <option value="public" selected>Public (All Users)</option>
+                            <option value="users">Specific Users</option>
+                            <option value="project">Project Members</option>
+                            <option value="category">Category Audience</option>
+                            <option value="branch">Branch Audience</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-6 d-none" id="targetUsersWrap">
+                        <label class="form-label" for="targetUserIds">Select Users</label>
+                        <select class="form-select" id="targetUserIds" name="target_user_ids" multiple size="5">
+                            {% for user in available_users %}
+                            <option value="{{ user['id'] }}">{{ user['username'] }}{% if user['surname'] %} {{ user['surname'] }}{% endif %} ({{ role_label(user['role']) }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-md-6 d-none" id="targetProjectWrap">
+                        <label class="form-label" for="targetProjectId">Project</label>
+                        <select class="form-select" id="targetProjectId" name="project_id">
+                            <option value="">-- Select Project --</option>
+                            {% for project in available_projects %}
+                            <option value="{{ project['id'] }}">{{ project['project_name'] }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-md-6 d-none" id="targetCategoryWrap">
+                        <label class="form-label" for="targetCategoryId">Category</label>
+                        <select class="form-select" id="targetCategoryId" name="category_id">
+                            <option value="">-- Select Category --</option>
+                            {% for category in available_categories %}
+                            <option value="{{ category['id'] }}">{{ category['category_name'] }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-md-6 d-none" id="targetBranchWrap">
+                        <label class="form-label" for="targetBranchId">Branch</label>
+                        <select class="form-select" id="targetBranchId" name="branch_id">
+                            <option value="">-- Select Branch --</option>
+                            {% for branch in available_branches %}
+                            <option value="{{ branch['id'] }}">{{ branch['branch_name'] }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-12">
+                        <label class="form-label" for="announce_message">Announcement</label>
+                        <textarea class="form-control" id="announce_message" name="message" rows="5" maxlength="2000" required placeholder="Share update, policy, or urgent notice..."></textarea>
+                    </div>
+
+                    <div class="col-12 text-end">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fas fa-bullhorn"></i> Publish Announcement
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <section class="announcement-feed-panel">
+            <header class="announcement-panel-head">
+                <h3><i class="fas fa-newspaper"></i> Announcement Feed</h3>
+            </header>
+            <div class="announcement-list">
+                {% if announcement_messages %}
+                    {% for item in announcement_messages %}
+                    <article class="announcement-item">
+                        <div class="announcement-head">
+                            <h6>{{ item['subject'] or 'Announcement' }}</h6>
+                            <span class="announcement-time">{{ item['created_at'] }}</span>
+                        </div>
+                        <p class="announcement-body">{{ item['message'] }}</p>
+                        <div class="announcement-foot">
+                            <span><i class="fas fa-user"></i> {{ item['username'] }}{% if item['surname'] %} {{ item['surname'] }}{% endif %}</span>
+                            <span><i class="fas fa-id-badge"></i> {{ role_label(item['role']) }}</span>
+                            <span><i class="fas fa-bullseye"></i> {{ item['audience_label'] }}</span>
+                            {% if item['expires_at'] %}
+                            <span><i class="fas fa-hourglass-end"></i> Expires {{ item['expires_at'] }}</span>
+                            {% endif %}
+                        </div>
+                    </article>
+                    {% endfor %}
+                {% else %}
+                <p class="text-muted mb-0 px-3 py-3">No announcements available right now.</p>
+                {% endif %}
+            </div>
+        </section>
+    </div>
+    {% endif %}
+</section>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    const chatFeed = document.getElementById('chatFeed');
+    if (chatFeed) {
+        chatFeed.scrollTop = chatFeed.scrollHeight;
+    }
+
+    const roomSearchInput = document.getElementById('chatRoomSearch');
+    const roomLinks = Array.from(document.querySelectorAll('.chat-room-link'));
+    const roomEmptyMessage = document.getElementById('chatRoomEmpty');
+
+    function filterChatRooms() {
+        if (!roomSearchInput || !roomLinks.length) {
+            return;
+        }
+        const query = roomSearchInput.value.trim().toLowerCase();
+        let visibleCount = 0;
+
+        roomLinks.forEach((link) => {
+            const roomName = (link.dataset.roomName || '').toLowerCase();
+            const roomType = (link.dataset.roomType || '').toLowerCase();
+            const visible = !query || roomName.includes(query) || roomType.includes(query);
+            link.classList.toggle('d-none', !visible);
+            if (visible) {
+                visibleCount += 1;
+            }
+        });
+
+        if (roomEmptyMessage) {
+            roomEmptyMessage.classList.toggle('d-none', visibleCount > 0);
+        }
+    }
+
+    if (roomSearchInput) {
+        roomSearchInput.addEventListener('input', filterChatRooms);
+    }
+    filterChatRooms();
+
+    const conversationType = document.getElementById('conversationType');
+    const directUserWrap = document.getElementById('directUserWrap');
+    const groupUsersWrap = document.getElementById('groupUsersWrap');
+    const groupNameWrap = document.getElementById('groupNameWrap');
+
+    function toggleConversationFields() {
+        if (!conversationType) {
+            return;
+        }
+        const selected = conversationType.value;
+        const isDirect = selected === 'direct';
+        const isGroup = selected === 'group';
+        if (directUserWrap) {
+            directUserWrap.classList.toggle('d-none', !isDirect);
+        }
+        if (groupUsersWrap) {
+            groupUsersWrap.classList.toggle('d-none', !isGroup);
+        }
+        if (groupNameWrap) {
+            groupNameWrap.classList.toggle('d-none', !isGroup);
+        }
+    }
+
+    if (conversationType) {
+        toggleConversationFields();
+        conversationType.addEventListener('change', toggleConversationFields);
+    }
+
+    const audienceType = document.getElementById('audienceType');
+    const targetUsersWrap = document.getElementById('targetUsersWrap');
+    const targetProjectWrap = document.getElementById('targetProjectWrap');
+    const targetCategoryWrap = document.getElementById('targetCategoryWrap');
+    const targetBranchWrap = document.getElementById('targetBranchWrap');
+
+    function toggleAudienceFields() {
+        if (!audienceType) {
+            return;
+        }
+        const selected = audienceType.value;
+        if (targetUsersWrap) {
+            targetUsersWrap.classList.toggle('d-none', selected !== 'users');
+        }
+        if (targetProjectWrap) {
+            targetProjectWrap.classList.toggle('d-none', selected !== 'project');
+        }
+        if (targetCategoryWrap) {
+            targetCategoryWrap.classList.toggle('d-none', selected !== 'category');
+        }
+        if (targetBranchWrap) {
+            targetBranchWrap.classList.toggle('d-none', selected !== 'branch');
+        }
+    }
+
+    if (audienceType) {
+        toggleAudienceFields();
+        audienceType.addEventListener('change', toggleAudienceFields);
+    }
+
+    const mainContent = document.querySelector('.main-content');
+    if (mainContent) {
+        mainContent.classList.add('messages-main-static');
+    }
+
+    const toggleNewChatFormButton = document.getElementById('toggleNewChatForm');
+    const createChatRoomBody = document.getElementById('createChatRoomBody');
+    if (toggleNewChatFormButton && createChatRoomBody) {
+        toggleNewChatFormButton.addEventListener('click', function() {
+            const isHidden = createChatRoomBody.classList.toggle('d-none');
+            toggleNewChatFormButton.setAttribute('aria-expanded', String(!isHidden));
+            toggleNewChatFormButton.classList.toggle('is-open', !isHidden);
+        });
+    }
+
+    const chatMessageBox = document.getElementById('chatMessageBox');
+    const chatComposerForm = document.querySelector('form.chat-composer');
+    const chatAttachmentInput = document.getElementById('chatAttachment');
+    const chatAttachmentName = document.getElementById('chatAttachmentName');
+    const chatAttachmentChip = document.getElementById('chatAttachmentChip');
+    const clearChatAttachmentButton = document.getElementById('clearChatAttachment');
+    const chatVoiceNoteButton = document.getElementById('chatVoiceNoteButton');
+    const chatVoiceStatus = document.getElementById('chatVoiceStatus');
+    const chatSendButton = document.querySelector('.chat-send-btn');
+
+    let chatMediaRecorder = null;
+    let chatMediaStream = null;
+    let chatVoiceChunks = [];
+    let chatRecordingActive = false;
+    let recordedVoiceFile = null;
+    let internalVoiceInputUpdate = false;
+    let chatFormSubmitting = false;
+
+    function renderVoiceStatus(message, state) {
+        if (!chatVoiceStatus) {
+            return;
+        }
+
+        if (!message) {
+            chatVoiceStatus.textContent = '';
+            chatVoiceStatus.classList.add('d-none');
+            chatVoiceStatus.classList.remove('recording', 'error', 'ready');
+            return;
+        }
+
+        chatVoiceStatus.textContent = message;
+        chatVoiceStatus.classList.remove('d-none', 'recording', 'error', 'ready');
+        if (state) {
+            chatVoiceStatus.classList.add(state);
+        }
+    }
+
+    function updateVoiceRecordButton(active) {
+        if (!chatVoiceNoteButton) {
+            return;
+        }
+        chatVoiceNoteButton.classList.toggle('is-recording', active);
+        chatVoiceNoteButton.setAttribute('aria-pressed', String(active));
+    }
+
+    function releaseVoiceStream() {
+        if (chatMediaStream) {
+            chatMediaStream.getTracks().forEach((track) => track.stop());
+            chatMediaStream = null;
+        }
+    }
+
+    function getVoiceMimeType() {
+        if (typeof MediaRecorder === 'undefined') {
+            return '';
+        }
+        const preferredTypes = [
+            'audio/webm;codecs=opus',
+            'audio/webm',
+            'audio/ogg;codecs=opus',
+            'audio/mp4',
+        ];
+        for (const item of preferredTypes) {
+            if (MediaRecorder.isTypeSupported(item)) {
+                return item;
+            }
+        }
+        return '';
+    }
+
+    function mapVoiceExtension(mimeType) {
+        const lowered = (mimeType || '').toLowerCase();
+        if (lowered.includes('ogg')) {
+            return 'ogg';
+        }
+        if (lowered.includes('mp4') || lowered.includes('m4a')) {
+            return 'm4a';
+        }
+        return 'webm';
+    }
+
+    function assignAttachmentFile(file) {
+        if (!chatAttachmentInput || !file || typeof DataTransfer === 'undefined') {
+            return false;
+        }
+
+        try {
+            const transfer = new DataTransfer();
+            transfer.items.add(file);
+            internalVoiceInputUpdate = true;
+            chatAttachmentInput.files = transfer.files;
+            internalVoiceInputUpdate = false;
+            return Boolean(chatAttachmentInput.files && chatAttachmentInput.files.length > 0);
+        } catch (error) {
+            internalVoiceInputUpdate = false;
+            return false;
+        }
+    }
+
+    function attachVoiceNoteFile(blob, mimeType) {
+        const extension = mapVoiceExtension(mimeType);
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+        const voiceFile = new File([blob], `voice-note-${timestamp}.${extension}`, { type: mimeType || 'audio/webm' });
+
+        recordedVoiceFile = voiceFile;
+        const attachedToInput = assignAttachmentFile(voiceFile);
+
+        syncAttachmentChip();
+        if (attachedToInput) {
+            renderVoiceStatus('Voice note attached. Press send when ready.', 'ready');
+        } else {
+            renderVoiceStatus('Voice note ready. Press send to upload it.', 'ready');
+        }
+    }
+
+    function stopVoiceRecording() {
+        if (chatMediaRecorder && chatMediaRecorder.state === 'recording') {
+            try {
+                chatMediaRecorder.requestData();
+            } catch (error) {
+                // Some browsers do not require requestData before stop.
+            }
+            chatMediaRecorder.stop();
+        }
+        chatRecordingActive = false;
+        updateVoiceRecordButton(false);
+    }
+
+    async function startVoiceRecording() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+            renderVoiceStatus('Voice recording is not supported in this browser.', 'error');
+            return;
+        }
+
+        const localHosts = ['localhost', '127.0.0.1', '::1'];
+        if (!window.isSecureContext && !localHosts.includes(window.location.hostname)) {
+            renderVoiceStatus('Microphone requires HTTPS. Use localhost or enable HTTPS for this host.', 'error');
+            return;
+        }
+
+        try {
+            chatMediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            chatVoiceChunks = [];
+            const voiceMimeType = getVoiceMimeType();
+            chatMediaRecorder = voiceMimeType
+                ? new MediaRecorder(chatMediaStream, { mimeType: voiceMimeType })
+                : new MediaRecorder(chatMediaStream);
+
+            chatMediaRecorder.addEventListener('dataavailable', function(event) {
+                if (event.data && event.data.size > 0) {
+                    chatVoiceChunks.push(event.data);
+                }
+            });
+
+            chatMediaRecorder.addEventListener('stop', function() {
+                const recordedType = (chatMediaRecorder && chatMediaRecorder.mimeType) || voiceMimeType || 'audio/webm';
+                const voiceBlob = new Blob(chatVoiceChunks, { type: recordedType });
+                chatVoiceChunks = [];
+                releaseVoiceStream();
+                chatMediaRecorder = null;
+                if (voiceBlob.size > 0) {
+                    attachVoiceNoteFile(voiceBlob, recordedType);
+                } else {
+                    renderVoiceStatus('Voice note was empty. Please record again.', 'error');
+                }
+            });
+
+            chatMediaRecorder.start(250);
+            chatRecordingActive = true;
+            updateVoiceRecordButton(true);
+            renderVoiceStatus('Recording... click the mic icon again to stop.', 'recording');
+        } catch (error) {
+            releaseVoiceStream();
+            chatMediaRecorder = null;
+            chatRecordingActive = false;
+            updateVoiceRecordButton(false);
+
+            const errorName = (error && error.name) ? error.name : '';
+            if (errorName === 'NotAllowedError' || errorName === 'SecurityError') {
+                renderVoiceStatus('Microphone blocked. Allow mic for this site in browser settings, then retry.', 'error');
+                return;
+            }
+            if (errorName === 'NotFoundError' || errorName === 'DevicesNotFoundError') {
+                renderVoiceStatus('No microphone device found. Connect a mic and try again.', 'error');
+                return;
+            }
+            if (errorName === 'NotReadableError' || errorName === 'TrackStartError') {
+                renderVoiceStatus('Microphone is busy in another app. Close other audio apps and retry.', 'error');
+                return;
+            }
+
+            renderVoiceStatus('Unable to access microphone. Check browser permissions and device settings.', 'error');
+        }
+    }
+
+    function syncAttachmentChip() {
+        if (!chatAttachmentInput || !chatAttachmentName || !chatAttachmentChip) {
+            return;
+        }
+
+        if (recordedVoiceFile) {
+            chatAttachmentName.textContent = recordedVoiceFile.name;
+            chatAttachmentChip.classList.remove('d-none');
+            return;
+        }
+
+        if (chatAttachmentInput.files && chatAttachmentInput.files.length > 0) {
+            chatAttachmentName.textContent = chatAttachmentInput.files[0].name;
+            chatAttachmentChip.classList.remove('d-none');
+            return;
+        }
+
+        chatAttachmentName.textContent = 'No file selected';
+        chatAttachmentChip.classList.add('d-none');
+    }
+
+    if (chatAttachmentInput) {
+        chatAttachmentInput.addEventListener('change', function() {
+            if (!internalVoiceInputUpdate) {
+                recordedVoiceFile = null;
+            }
+            syncAttachmentChip();
+        });
+    }
+
+    if (clearChatAttachmentButton && chatAttachmentInput) {
+        clearChatAttachmentButton.addEventListener('click', function() {
+            chatAttachmentInput.value = '';
+            recordedVoiceFile = null;
+            syncAttachmentChip();
+            renderVoiceStatus('', '');
+        });
+    }
+
+    if (chatVoiceNoteButton) {
+        chatVoiceNoteButton.addEventListener('click', async function() {
+            if (chatRecordingActive) {
+                stopVoiceRecording();
+            } else {
+                await startVoiceRecording();
+            }
+        });
+    }
+
+    if (chatMessageBox) {
+        const resizeComposerInput = function() {
+            chatMessageBox.style.height = 'auto';
+            chatMessageBox.style.height = `${Math.min(chatMessageBox.scrollHeight, 132)}px`;
+        };
+
+        resizeComposerInput();
+        chatMessageBox.addEventListener('input', resizeComposerInput);
+        chatMessageBox.addEventListener('keydown', function(event) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                const hasText = chatMessageBox.value.trim().length > 0;
+                const hasAttachment = Boolean(
+                    (chatAttachmentInput && chatAttachmentInput.files && chatAttachmentInput.files.length > 0)
+                    || recordedVoiceFile
+                );
+                if ((hasText || hasAttachment) && chatMessageBox.form) {
+                    chatMessageBox.form.requestSubmit();
+                }
+            }
+        });
+    }
+
+    if (chatComposerForm) {
+        chatComposerForm.addEventListener('submit', function(event) {
+            if (!recordedVoiceFile) {
+                return;
+            }
+
+            event.preventDefault();
+            if (chatFormSubmitting) {
+                return;
+            }
+
+            chatFormSubmitting = true;
+            if (chatSendButton) {
+                chatSendButton.disabled = true;
+            }
+
+            const formData = new FormData(chatComposerForm);
+            formData.set('attachment', recordedVoiceFile, recordedVoiceFile.name);
+
+            fetch(chatComposerForm.action, {
+                method: 'POST',
+                body: formData,
+                credentials: 'same-origin',
+                redirect: 'follow',
+            })
+                .then(function(response) {
+                    recordedVoiceFile = null;
+                    if (response.redirected) {
+                        window.location.href = response.url;
+                        return;
+                    }
+                    return response.text().then(function() {
+                        window.location.reload();
+                    });
+                })
+                .catch(function() {
+                    renderVoiceStatus('Unable to upload voice note. Please try again.', 'error');
+                })
+                .finally(function() {
+                    chatFormSubmitting = false;
+                    if (chatSendButton) {
+                        chatSendButton.disabled = false;
+                    }
+                    syncAttachmentChip();
+                });
+        });
+    }
+
+    window.addEventListener('beforeunload', function() {
+        if (chatRecordingActive) {
+            stopVoiceRecording();
+        }
+        releaseVoiceStream();
+    });
+
+    syncAttachmentChip();
+})();
+</script>
+{% endblock %}
+

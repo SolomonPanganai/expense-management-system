@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+
+{% block title %}System Settings - Expense Management System{% endblock %}
+
+{% block content %}
+<section class="content-header">
+    <div>
+        <h1><i class="fas fa-cog"></i> System Settings</h1>
+        <p>Administrator configuration for security, approval workflow, and compliance controls.</p>
+    </div>
+</section>
+
+<section class="content-body">
+    <div class="card shadow-sm theme-mode-card-wrap">
+        <div class="card-body theme-mode-card">
+            <div class="theme-mode-copy">
+                <h5 class="mb-1"><i class="fas fa-circle-half-stroke"></i> Appearance Mode</h5>
+                <p class="mb-0 text-muted">Use the toggle to switch between dark mode and light mode.</p>
+            </div>
+            <div class="form-check form-switch theme-mode-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="settingsThemeToggle" data-theme-toggle>
+                <label class="form-check-label" for="settingsThemeToggle">Light mode</label>
+            </div>
+        </div>
+        <div class="theme-mode-state" data-theme-state>Current mode: Dark</div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-header">
+            <h5 class="card-title mb-0">Configuration</h5>
+        </div>
+        <div class="card-body">
+            <form method="post" action="{{ url_for('configure_system_settings') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-3">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Setting Key</th>
+                                <th>Value</th>
+                                <th>Description</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for setting in settings %}
+                            <tr>
+                                <td><code>{{ setting['setting_key'] }}</code></td>
+                                <td>
+                                    <input
+                                        type="text"
+                                        class="form-control form-control-sm"
+                                        name="{{ setting['setting_key'] }}"
+                                        value="{{ setting['setting_value'] }}"
+                                    >
+                                </td>
+                                <td><small class="text-muted">{{ setting['description'] or '—' }}</small></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="d-flex justify-content-end">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i> Save Settings
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</section>
+{% endblock %}

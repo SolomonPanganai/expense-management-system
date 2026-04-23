@@ -1,0 +1,55 @@
+version: '3.8'
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: expense_management_db
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_DATABASE: expense_management_db
+      MYSQL_USER: expense_user
+      MYSQL_PASSWORD: expense_password
+    expose:
+      - "3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - expense_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    container_name: expense_management_web
+    environment:
+      MYSQL_HOST: db
+      MYSQL_USER: expense_user
+      MYSQL_PASSWORD: expense_password
+      MYSQL_DB: expense_management_db
+      SECRET_KEY: your-secret-key-change-in-production
+      ENCRYPTION_KEY: default-key-32-characters-1234567890ab
+      FLASK_ENV: production
+      FLASK_DEBUG: 0
+      ENFORCE_HTTPS: 0
+      SESSION_COOKIE_SECURE: 0
+    ports:
+      - "5000:5000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./logs:/app/logs
+    networks:
+      - expense_network
+    command: python app.py
+
+volumes:
+  mysql_data:
+    driver: local
+
+networks:
+  expense_network:
+    driver: bridge
