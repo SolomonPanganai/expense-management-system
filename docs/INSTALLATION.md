@@ -44,8 +44,7 @@ Choose one of the following methods to get started:
 
 5. **Access the application**
    - Open your browser: http://localhost:5000
-   - Email: `admin@expenses.local`
-   - Password: `Admin@123`
+   - Sign in with a project test account (see **Test accounts** below)
 
 6. **Stop the application** (when done)
    ```bash
@@ -130,8 +129,7 @@ docker-compose logs db
 
 7. **Access the application**
    - Open browser: http://localhost:5000
-   - Email: `admin@expenses.local`
-   - Password: `Admin@123`
+   - Sign in with a project test account (see **Test accounts** at the end of this guide)
 
 ### On Windows:
 
@@ -271,10 +269,11 @@ You should see:
 ✓ Created security_settings table
 ✓ Created login_attempts table
 ✓ Created security_settings with defaults
-✓ Created demo admin user (admin@expenses.local / Admin@123)
 
 ✓ Database initialization completed successfully!
 ```
+
+No `@expenses.local` demo users are seeded. Register accounts via `/register` or use the project test accounts below.
 
 ### Step 5: Run Application
 
@@ -293,16 +292,30 @@ Running on http://0.0.0.0:5000
 1. **Open your browser**
    - http://localhost:5000
 
-2. **Login with default credentials**
-   - Email: `admin@expenses.local`
-   - Password: `Admin@123`
+2. **Sign in with a project test account** (real emails — MFA mail works)
 
-3. **IMPORTANT: Change admin password**
-   - Click on user icon in top right
-   - Select "My Profile"
-   - Click "Change Password" tab
-   - Enter current password (Admin@123)
-   - Create new strong password (min 8 chars, uppercase, lowercase, number)
+| Role | Email | Password |
+|------|-------|----------|
+| Administrator | `solomonmupona0@gmail.com` | `Admin@123` |
+| Line Manager | `solomon.mupona@students.uz.ac.zw` | `Manager@123` |
+| Finance Manager | `doesntmatter.chigubu@students.uz.ac.zw` | `Finance@123` |
+| Employee | `clayton.john@students.uz.ac.zw` | `Employee@123` |
+| Line Manager | `sokosolo2211@gmail.com` | `Manager@123` |
+| Employee | `marketplacebamboo@gmail.com` | `Employee@123` |
+
+Verify or reset:
+
+```bash
+python init_db.py
+```
+
+---
+
+## Test accounts
+
+Same table as Step 6. The administrator account (`solomonmupona0@gmail.com`) is used for settings screenshots and system configuration testing. Privileged roles (line manager, finance manager, administrator) require MFA email verification at login when `MFA_ENABLED=1`.
+
+To reset the database and default users, re-run `python init_db.py` (see notes in that script for your environment).
 
 ---
 
@@ -413,6 +426,23 @@ gunicorn -w 4 -b 0.0.0.0:5000 app:app
 # With nginx reverse proxy
 # Configure nginx to listen on port 80/443
 # Forward requests to Gunicorn on 0.0.0.0:5000
+```
+
+### Production Hardening Bundle
+
+For a production-ready baseline (target environment, Gunicorn config, Nginx reverse proxy, and load testing scripts),
+see [PRODUCTION_HARDENING.md](PRODUCTION_HARDENING.md).
+
+Quick start with the bundled configs:
+```bash
+# Copy the production env template
+cp ops/production.env.example ops/production.env
+
+# Start the production compose stack
+docker compose -f docker-compose.prod.yml up -d
+
+# Initialize the database
+docker compose -f docker-compose.prod.yml exec web python init_db.py
 ```
 
 ---

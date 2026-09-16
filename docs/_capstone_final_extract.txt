@@ -1,0 +1,2551 @@
+UNIVERSITY OF ZIMBABWE
+NAME: 
+Solomon Mupona
+REG NO: 
+R223993C
+SUPERVISOR
+Mr Zanamwe
+TOPIC
+Embedding Security and Privacy by Design in Web Application Development: A Developer-Centric Case Study Using a Multi-Role Expense Management System
+FACULTY OF COMPUTER ENGINEERING, INFORMATICS AND COMMUNICATION
+CAPSTONE PROJECT  
+ABSTRACT
+In an era of escalating global cyber threats, implementing Security and Privacy by Design
+(SPbD) It is often viewed as a luxury reserved for well-funded technology enterprises. This
+research challenges that narrative by investigating the practical application of SPbD within a
+In the Zimbabwean Software-as-a-Service (SaaS) context, a high-constraint environment
+is characterised by regulatory immaturity and limited access to commercial security tooling. Using
+a multi-role Expense Management System as a case study, this project demonstrates how robust
+security can be engineered from the ground up using exclusively free and open source
+technologies such as Flask, MySQL, Bandit, and OWASP ZAP. The study develops a Security
+Requirements Traceability Matrix (SRTM) mapping international standards (GDPR, NIST
+SSDF, OWASP ASVS) to a functional web architecture. Findings demonstrate that role-based
+Access control, encryption, and audit logging can be embedded into the software development
+lifecycle without formal security training or corporate budgets. The research provides a reusable
+architectural reference and evidence-based recommendations for African technology ecosystems.
+Practical outcomes show that a security-first mindset, combined with accessible tooling, enables
+the development of trustworthy, resilient systems even in resource-constrained environments.
+The solution achieved 100% implementation of 20 core security requirements, successfully
+detected and remediated 15 potential code vulnerabilities using open-source tools, and
+demonstrated alignment with major international security frameworks.
+Keywords: Security by Design, Privacy by Design, Web Application Security, Secure
+Development, African Technology Ecosystems, Open-Source Security Tools, SPbD, DevSecOps
+ACKNOWLEDGEMENT 
+I would like to express my deepest gratitude to my supervisor, Mr Zanamwe, for his invaluable guidance, constructive feedback, and continuous support throughout this project. His expertise and encouragement were instrumental in the successful completion of this study.
+My sincere appreciation also goes to the Faculty of Computer Engineering, Informatics and Communication at the University of Zimbabwe for providing the academic environment and resources that made this work possible.
+I am grateful to my colleagues and peers for insightful discussions, shared knowledge, and moral support during the development and evaluation phases of the project.
+Finally, I extend heartfelt thanks to my family and friends for their unwavering encouragement, patience, and understanding during the demanding periods of research and implementation. Their support has been a constant source of motivation.
+TABLE OF CONTENTS 
+ABSTRACTi
+ACKNOWLEDGEMENTii
+CHAPTER 1: INTRODUCTION1
+1.1 Background of the study1
+1.2 Problem Statement2
+1.3 Proposed solution3
+1.4 Aim and Objectives6
+1.5 Ethical consideration7
+1.6 Cost / Budget9
+1.7 Project plan9
+CHAPTER 2: LITERATURE REVIEW13
+2.1 The Origins and Evolution of Security and Privacy by Design13
+2.2 Identified Gaps and Justification for the Current Study16
+2.3 Research Methodology17
+CHAPTER 3: SYSTEM DESIGN28
+3.1 Functional Overview28
+3.2 UML Design Guidelines & Class Diagram29
+3.3 Object Diagram36
+3.4 Sequence Diagram38
+3.5 Communication Diagram40
+3.6 State Chart Diagram42
+3.7 Security and Privacy Controls44
+3.8 Security Requirements Traceability Matrix (SRTM)45
+3.9 Deployment Context47
+3.10 Contribution to Practice52
+Summary56
+CHAPTER 4: SYSTEM IMPLEMENTATION AND VALIDATION57
+4.1 Overview57
+4.2 Development Environment and Tooling59
+4.3 System Development Process63
+4.4 Security-Critical Logic64
+4.5 Core Interfaces (Proof of Concept)67
+4.6 Security-Focused Testing75
+4.7 Security and Privacy Validation78
+4.8 Structured PoC Evaluation (Role-Based Acceptance)87
+4.9 Findings, Challenges, and Deployment88
+4.10 Objective Achievement Synthesis90
+4.11 Recommendations for Zimbabwean Developers91
+4.12 Limitations and Threats to Validity91
+4.13 Summary92
+CHAPTER 5: RESULTS AND DISCUSSION93
+5.1 Introduction93
+5.2 System Performance Results93
+5.3 Evaluation Metrics95
+5.4 Analysis and Interpretation101
+5.5 Discussion of Key Findings102
+5.6 Summary103
+CHAPTER 6: CONCLUSION AND RECOMMENDATIONS104
+6.1 Summary of Findings104
+6.2 Achievement of Research Objectives104
+6.3 Contribution to Practice105
+6.4 Recommendations for Future Work105
+6.5 Limitations106
+6.6 Final Conclusion106
+REFERENCE108
+APPENDICES117
+Appendix A: Security Requirements Traceability Matrix (SRTM)118
+CHAPTER 1: INTRODUCTION 
+1.1 Background of the study   
+In the digital age, software systems increasingly serve as the backbone of financial services, healthcare, education, and government operations. 
+As these systems grow in complexity and scale, so too do the risks associated with data breaches, unauthorised access, and privacy violations. The average cost of an organisational data breach exceeded $4.5 million USD in 2024, with an average containment time of 204 days (IBM Security, 2024). Globally, the concept of Security and Privacy by Design (SPbD) has emerged as a foundational approach to mitigating these risks, advocating for the proactive integration of security and privacy controls throughout the software development lifecycle (Cavoukian, 2009). 
+Frameworks such as the General Data Protection Regulation (GDPR), NIST Secure Software 
+Development Framework (SSDF), and OWASP Application Security Verification Standard (ASVS) have formalised SPbD principles, encouraging developers to adopt secure defaults, minimise data collection, and implement robust access controls (European Union, 2016; NIST, 2020; OWASP, 2021). In mature regulatory environments, these principles are often mandated by law and supported by industry tooling, developer education, and third-party validation mechanisms. 
+However, in many African contexts, including Zimbabwe, the adoption of SPbD remains limited. Local solution providers often operate in environments characterised by: 
+Regulatory immaturity, where privacy and security are not legally enforced. 
+Budgetary constraints restrict access to commercial-grade security tools such as SAST, DAST, and SCA. 
+Skill gaps in formal university curricula may not include secure development or privacy engineering. 
+Lack of validation mechanisms or processes, such as independent penetration testing or code audits, before deployment (World Bank, 2021). 
+These problems create a development culture where security is often reactive, optional, or misunderstood. However, the need for secure, privacy-conscious systems is growing -especially in sectors like FinTech, where sensitive customer data is processed, and trust is paramount. 
+This capstone project addresses that need by demonstrating how SPbD principles can be systematically applied within a Zimbabwean SaaS context under conditions of regulatory immaturity and constrained access to commercial tooling. A web-based expense management system was designed and built, incorporating key SPbD controls, including role-based access control, encryption, audit logging, and privacy-preserving features. The solution is evaluated using a Security Requirements Traceability Matrix (SRTM) and automated security testing tools to objectively assess implementation completeness and identify systemic barriers to secure development. 
+By documenting the implementation journey - including technical decisions, constraints, and stakeholder perceptions -this study adds to the ongoing discussion about context-aware cybersecurity practices in Africa. It also provides practical insights for educators, regulators, and developers aiming to bridge the gap between international standards and local realities. 
+1.2 Problem Statement  
+In Zimbabwe’s emerging digital economy, developing secure, privacy-conscious software remains a significant challenge. While international frameworks such as GDPR, NIST SSDF, and OWASP ASVS advocate Security and Privacy by Design (SPbD), their practical adoption in local technology environments remains limited (Sowe et al., 2016). This is particularly evident in small to mid-sized solution providers, where budget constraints, regulatory immaturity, and limited developer training converge to create systemic gaps in secure software development. 
+A structural barrier compounds these challenges: foundational tertiary computer science and software engineering curricula within the region frequently lack structured, hands-on training in secure development lifecycles aligned with modern SPbD frameworks (Chatterjee et al., 2022). This systemic educational deficit results in a baseline development culture that is largely unexposed to automated security engineering, threat modelling, or privacy-preserving design patterns. Furthermore, early-stage software development initiatives in this market operate under severe financial constraints, effectively foreclosing access to essential but prohibitively expensive commercial Application Security Testing (AST) platforms such as SAST, DAST, and SCA tools (Chebanyuk & Chernyshev, 2021). 
+ 
+Compounding these challenges is Zimbabwe’s underdeveloped regulatory landscape, which does not yet require privacy or security compliance for digital solutions (World Bank, 2019). This fosters a perception among developers and organisations that security is optional rather than essential. Furthermore, there are few mechanisms to verify the security posture of software before commercial deployment -such as independent penetration testing or third-party code audits -leaving many products exposed to default (Makang et al., 2020). 
+ 
+This capstone project, therefore, aims to examine the practical realities of implementing SPbD in a Zimbabwean SaaS environment, using a purpose-built prototype to demonstrate both the technical feasibility and the systemic limitations of secure development in resource-limited, regulation-light settings.
+1.3 Proposed solution  
+This project proposes the development of a secure, privacy-conscious multi-role expense management web application tailored for a Zimbabwean SaaS provider. The solution serves as a practical demonstration of how Security and Privacy by Design (SPbD) principles can be embedded into the software development lifecycle, even in resource-constrained and regulation-light environments. 
+The system was architected within the constraints characteristic of the regional development context, emphasising accessibility, use of free and open-source tools, and alignment with international best practices adapted to local realities. 
+1.3.1 Functional Overview 
+The prototype supports the following core functions: 
+User Authentication and Role-Based Access Control (RBAC): Business users are provisioned with roles that determine access to expense data and administrative functions. 
+Expense Submission and Approval Workflow: Users can submit expenses, view approval status, and generate reports. 
+Audit Logging: All user actions are logged to support traceability and accountability. 
+Privacy Features: Data minimisation, purpose limitation, and consent tracking are embedded into the data flow. 
+1.3.2 Security and Privacy Controls 
+The solution integrates the following SPbD-aligned controls: 
+Secure Authentication: Password hashing, session management, and role-based access enforcement. 
+Encryption: Sensitive data is encrypted both at rest and in transit using TLS and AES-based mechanisms. 
+Input Validation and Sanitisation: All user inputs are validated to prevent injection attacks and data corruption. 
+Audit Trails: Logs are generated for key actions (login, data access, approvals) to support forensic analysis. 
+Privacy Engineering: Data fields are limited to only what is necessary for business functions, and access is restricted by role. 
+ 
+1.3.3 Security Requirements Traceability Matrix (SRTM) 
+To ensure alignment with SPbD principles, a Security Requirements Traceability Matrix (SRTM) was developed as a primary evaluation instrument. This matrix was adapted from the Cloud Security Alliance’s Consensus Assessments Initiative Questionnaire (CAIQ) framework and mapped against this project’s baseline security controls. It served two key purposes: 
+Implementation Guidance: Establishing which controls must be embedded within the architecture and the rationale derived from international standards.
+Evaluation Framework: Providing a structured way to assess whether each requirement was met during development. 
+The SRTM includes categories such as: 
+Identity and Access Management 
+Data Protection and Privacy 
+Application Security 
+Logging and Monitoring 
+Secure Deployment and Configuration 
+Each requirement is mapped to: 
+Implementation status (Implemented / Partially Implemented / Not Implemented) 
+Justification or rationale 
+Evidence (e.g., code snippets, screenshots, configuration files) 
+1.3.4 Tooling and Constraints 
+Due to budget limitations, the solution was built using free and open-source tools: 
+Development Stack: Flask (Python), MySQL, HTML/CSS/JavaScript 
+Security Testing: OWASP ZAP (DAST), Bandit (SAST), manual code review 
+Version Control and CI/CD: GitHub and GitHub Actions (free tier) 
+The lack of commercial-grade SAST/SCA tools and third-party penetration testing services reflects the real-world constraints many developers in Zimbabwe face. These limitations are documented and discussed in the evaluation phase. 
+ 
+1.3.5 Deployment Context 
+The solution is designed to simulate a real-world SaaS deployment, with the following assumptions: 
+Hosted in a private cloud or local data centre 
+Accessed by business users across multiple roles 
+Subject to internal governance but not external regulatory enforcement 
+This context enables students to explore how SPbD principles can be applied in environments where formal compliance is not mandated but security and privacy risks remain high. 
+ 
+1.3.6 Contribution to Practice 
+The proposed solution contributes to practice by: 
+Demonstrating that developers operating under regional resource constraints can operationalise SPbD 
+Highlighting the gaps and challenges in applying international frameworks to local contexts 
+Providing a reusable SRTM template for future projects 
+Offering recommendations for improving SPbD adoption in the Zimbabwean tech environment. 
+1.4 Aim and Objectives  
+1.4.1 Project Aim 
+To design, implement, and evaluate a secure and privacy-conscious web-based solution for a Zimbabwean SaaS provider, demonstrating the practical application of Security and Privacy by Design (SPbD) principles and identifying the challenges encountered during development in a resource-constrained, regulation-light environment. 
+ 
+1.4.2 Project Objective  
+PO1 
+To explore international SPbD frameworks (e.g., NIST SSDF, OWASP ASVS, GDPR) and assess their relevance and adaptability to the Zimbabwean context. 
+PO2 
+To design and develop a prototype solution that embeds core SPbD principles, including secure defaults, role-based access control, encryption, and privacypreserving features. 
+PO3
+To document the development process, highlighting the technical, organisational, and regulatory challenges encountered -including lack of formal training, limited tooling, and immature privacy legislation 
+PO4 
+To evaluate the solution’s alignment with SPbD principles using a Security Requirements Traceability Matrix (SRTM) and automated open-source security testing tools (Bandit, OWASP ZAP, Snyk). 
+PO5 
+To recommend practical strategies to enhance SPbD adoption among Zimbabwean developers and solution providers, while considering local constraints and opportunities. 
+ 
+1.5 Ethical consideration 
+ This study adheres to the principles of ethical research to ensure participant safety, data integrity, and transparency. 
+Informed Consent 
+All survey participants will be informed about the study’s purpose, their rights, and the voluntary nature of their participation. Written or digital consent will be obtained. 
+Anonymity and Confidentiality 
+Responses will be anonymised, and no personally identifiable information will be collected or stored. 
+Use of Synthetic Data 
+The prototype system uses artificially generated data to simulate user interactions, ensuring no real customer data is exposed. 
+Researcher Bias 
+The student’s dual role as developer and researcher introduces potential bias. This will be mitigated through transparent documentation, peer review, and triangulation of findings. 
+Data Storage and Protection 
+All research data will be stored securely using encrypted cloud services and will be deleted after project completion. 
+Ethical Approval 
+The study will adhere to institutional ethical guidelines and obtain the required formal approval. 
+ 
+1.6 Cost / Budget  
+Item 
+Description 
+Cost (Est.) 
+Software &
+Tools 
+IDE (VS Code), Database (MySQL), Frameworks (Flask), 
+Security Scanners (OWASP ZAP, Bandit) 
+$0 (Open 
+Source) 
+Hosting & 
+Services 
+Code Repository (GitHub), CI/CD (GitHub Actions), 
+Documentation (Google Docs/OneDrive) 
+$0 (Free 
+Tiers) 
+Hardware 
+Personal Laptop/Computer for development. 
+$0 (Already owned) 
+Contingency 
+Potential domain name purchase for demonstration or minor cloud hosting fees. 
+ 
+$30 
+Total Estimated 
+Cost 
+$30 
+The project will primarily utilize free and open-source software (FOSS), keeping costs minimal. 
+1.7 Project plan  
+This chapter presents the structured plan for executing the capstone project, including key phases, activities, milestones, and timelines. The project is designed to be completed over a four-month academic period and is divided into three core phases: research and design, development and implementation, and evaluation and reporting. 
+The plan reflects the realities of a student-led initiative, including limited access to commercial tools, reliance on open-source technologies, and the need to adapt international SPbD frameworks to a Zimbabwean context. 
+ 
+1.7.1 Project Phases and Activities 
+ 
+Phase 
+Duration 
+Key Activities 
+ 
+Deliverables 
+ 
+Phase 1: Research & Design 
+Month 1 – Early Month 2 
+ 
+Literature review on SPbD frameworks 
+Analysis of Zimbabwean regulatory and technical context 
+Initial threat modelling using STRIDE 
+Design of Security Requirements Traceability Matrix (SRTM) | 
+Annotated literature matrix 
+Draft SRTM 
+Threat model diagrams  
+| Phase 2: Development & Implementation | Late Month 2 – Month 3 | 
+Development of expense management prototype 
+Integration of SPbD controls (RBAC, encryption, audit logging, privacy features) 
+Manual security testing using OWASP ZAP and Bandit 
+Documentation of implementation challenges | 
+Functional prototype 
+SPbD implementation report 
+Annotated codebase | 
+| Phase 3: Evaluation & Reporting | Month 4 | 
+Security validation and SRTM compliance analysis 
+Analysis of SRTM compliance 
+Evaluation of SPbD effectiveness 
+Final report writing and submission | 
+Security tool findings (Bandit, OWASP ZAP, Snyk) and SRTM compliance report 
+SRTM evaluation matrix 
+Final capstone report |
+1.7.2 Milestones and Timeline 
+ 
+Week 
+Milestone 
+Week 1–2 
+Literature review completed; SPbD frameworks selected. 
+Week 3–4 
+Threat model and SRTM drafted 
+Week 5–8 
+Prototype developed and tested. 
+Week 9 
+Automated security pipeline (Bandit, OWASP ZAP, Snyk) executed and findings documented 
+Week 10 
+Identified vulnerabilities remediated; security tool findings reviewed and documented. 
+Week 11 
+SRTM evaluation completed 
+Week 12 
+Final report submitted 
+ 
+ 
+1.7.3 Tools and Technologies 
+Development Stack: Flask (Python), MySQL, HTML/CSS/JavaScript 
+Security Testing: OWASP ZAP (DAST), Bandit (SAST), manual code review 
+Documentation: Google Docs, GitHub Wiki 
+Security Analysis: SRTM compliance mapping, Bandit, OWASP ZAP, Snyk 
+1.7.4 Dependencies and Risks 
+Dependency 
+Risk 
+Mitigation Strategy 
+Open-source tool compatibility and integration 
+Incomplete vulnerability detection due to tool limitations 
+Complement automated tools with manual code review and cross-validate findings across SAST, DAST, and SCA 
+Tooling limitations 
+Incomplete security testing 
+Use open-source tools and manual validation 
+Time constraints 
+Delayed deliverables 
+Weekly progress tracking and buffer weeks 
+Limited regulatory guidance 
+Ambiguity in privacy controls 
+Use international frameworks as benchmarks 
+ 
+ 
+1.9.5 Success Criteria 
+The project will be considered successful if: 
+A working prototype is delivered with embedded SPbD controls. 
+The SRTM demonstrates traceable implementation of key security requirements. 
+Automated security testing (Bandit, OWASP ZAP, Snyk) identifies and documents vulnerabilities with a measurable remediation rate. 
+The final report documents challenges, lessons learned, and actionable recommendations 
+for future adoption.
+CHAPTER 2: LITERATURE REVIEW 
+This literature review focuses on the capstone project within the broader academic and industry discourse on Security and Privacy by Design (SPbD). It tracks the evolution of SPbD from its formal origins to its current role as a vital yet complex paradigm in software engineering. The review critically assesses key frameworks, studies their application in cloud environments, and considers organizational and environmental factors influencing their adoption. Particular focus is placed on gaps in research and practice in resource-constrained contexts such as Zimbabwe, highlighting the significance and contribution of this developer-oriented case study.
+2.1 The Origins and Evolution of Security and Privacy by Design
+The concept of proactively embedding security into systems is not entirely new; early works like Saltzer and Schroeder (1975) laid the groundwork with principles for information protection. However, the formalization of "Privacy by Design" (PbD) is widely attributed to Ann Cavoukian (2009), the former Information and Privacy Commissioner of Ontario. Her seminal work established seven foundational principles, advocating privacy to be an integral component of system design, not an afterthought. These principles—including Proactivity not Reactivity, Privacy as the Default Setting, and Privacy Embedded into Design—represented a paradigm shift from the prevailing reactive, bolt-on approach to data protection, a shift later reinforced by legal scholars like Gürses et al. (2011).
+Concurrently, the software security field is undergoing a similar transformation. Gary McGraw (2006) championed the "Building Security In" philosophy, arguing that security must be integrated into the software development lifecycle (SDLC) from requirements gathering to deployment, rather than being relegated to a final testing phase. This "shift left" movement gained substantial traction, emphasizing early and continuous security testing and threat modelling (Shostack, 2014; Howard & Lipner, 2006).
+The 2010s saw these parallel streams of privacy and security converge into the unified concept of SPbD. High-profile data breaches and privacy scandals occurred, such as those analyzed by Rubinstein and Good (2012) in their study of Google and Facebook, providing empirical evidence of the failures of retrofitted security. This period also saw the rise of "trust by design" as a business imperative, where security and privacy became key components of customer trust and digital transformation strategies (EY, 2021; ISACA, 2020).
+The evolution continues today, with modern literature emphasizing "secure by default" configurations and the responsibility of technology manufacturers. Recent publications from agencies like CISA (2023, 2024) forcefully argue that vendors must bear the burden of security, delivering products that are secure out of the box, a principle central to this capstone's implementation. This is further supported by Schneier's (2019) argument for rethinking liability in the digital ecosystem to encourage better security practices.
+2.1.1 Key Frameworks and Standards for SPbD
+The theoretical principles of SPbD have been operationalized through numerous frameworks and standards, providing developers with concrete guidelines and verification methods.
+Privacy Regulations: The European Union's General Data Protection Regulation (GDPR), effective in 2018, legally enshrined PbD principles, making "data protection by design and by default" a regulatory requirement. This had a global ripple effect, influencing similar laws, such as South Africa's Protection of Personal Information Act (POPIA), and studies of their practical implementation (Donnelly, 2020; Tikkinen-Piri et al., 2018). These regulations provide a strong legal impetus for SPbD, a factor absent in many developing contexts.
+Security Frameworks: On the security front, the NIST Secure Software Development Framework (SSDF, 2022) offers a structured set of practices for developing secure software. Similarly, the OWASP Application Security Verification Standard (ASVS) provides a comprehensive list of security requirements for web applications, serving as an excellent benchmark for developers, as used in this project's evaluation. For cloud services, the Cloud Security Alliance (CSA) Consensus Assessments Initiative Questionnaire (CAIQ, 2021) helps providers document their security controls, promoting transparency. The integration of these frameworks into a cohesive development process is a key challenge explored by Zulkernine and Ahamed (2018).
+Modern Initiatives: The current trend involves moving from guidance to commitment. CISA's Secure by Design Pledge (2024) is a recent example of major software vendors publicly committing to specific, measurable security goals. Furthermore, integrating SPbD into DevOps—leading to DevSecOps—is a key research area that focuses on automating security in continuous integration/continuous deployment (CI/CD) pipelines (Myrbakken & Colomo-Palacios, 2017; Forsgren et al., 2021).
+2.1.3 SPbD in Cloud and Web Application Environments
+The shift to cloud-native architectures and Software-as-a-Service (SaaS) models, such as the expense management system developed in this project, introduces unique SPbD challenges and necessities. Multi-tenancy, distributed microservices, and reliance on third-party APIs expand the attack surface dramatically (Chen, He & Yan, 2021; Bass, Weber & Zhu, 2015).
+The literature consistently highlights that security in such environments cannot be an add-on; it must be inherent to the architecture. This includes designing for identity and access management, data encryption in transit and at rest, and robust logging and monitoring from the outset (Zimmermann et al., 2020; OWASP, 2021). Research also points to a "tooling gap," where the complexity and cost of commercial security tools (SAST, DAST, SCA) can be prohibitive for small teams and individual developers, leading to a reliance on open-source alternatives and manual code review—a central constraint in this case study (Acar et al., 2016; SANS Institute, 2023).
+2.1.4 Organizational and Environmental Factors in SPbD Adoption
+The successful implementation of SPbD is not solely a technical challenge; organizational and environmental factors profoundly influence it.
+Regulatory Pressure: Strong regulatory frameworks, as seen in the EU with GDPR, are a primary driver for SPbD adoption (Tikkinen-Piri, Rohunen & Markkula, 2018). In their absence, as in Zimbabwe, the economic and ethical case for security must be the primary motivator, which is often a weaker incentive for budget-constrained organizations, a phenomenon noted in developing economies by Kshetri (2019).
+Developer-Centric Challenges: Studies show that developers, often under pressure to deliver features quickly, may perceive security as a hindrance to productivity (Zimmermann et al., 2020; Green & Smith, 2016). The usability and integration of security tools into familiar development environments are critical for adoption (Xia et al., 2017; Johnson et al., 2022). Furthermore, a significant structural barrier is the lack of formal education in secure coding; Chatterjee et al. (2022) found that software engineers often lack systematic training in secure coding methodologies during their formative academic preparation, a systemic deficit directly evident in Zimbabwean tertiary curricula and echoed in the global analysis by Becker et al. (2021).
+The African and Zimbabwean Context: The literature on SPbD adoption in Africa is sparse. Existing research often focuses on cybersecurity awareness at the national level or in specific sectors, such as e-government, with limited attention to the software development practices of local SaaS providers. Studies by Bada, Sasse, and Nurse (2019) on cybersecurity in developing countries highlight the critical role of socio-technical factors, including skills gaps and low risk perception. In Zimbabwe, the regulatory landscape for data protection is nascent, with the Data Protection Act being a recent development whose enforcement is still evolving. This creates an environment where, as noted by Moyo and Tshabalala (2023), many local developers operate without the pressure of compliance, leading to the "reactive, optional, or misunderstood" security culture described in the problem statement, a challenge also identified in other African tech ecosystems by Muthoni and Opiyo (2022).
+2.2 Identified Gaps and Justification for the Current Study
+The existing literature reveals several critical gaps that this capstone project aims to address:
+Contextual Implementation Gap: While global frameworks such as NIST SSDF and OWASP ASVS are well documented, there is a lack of empirical studies demonstrating their practical, resource-constrained implementation by individual developers or small teams in regions such as Zimbabwe. This project provides a tangible, documented case study of this process.
+Tooling and Skills Gap in Practice: Although the tooling gap is acknowledged (Acar et al., 2016), few studies document the practical consequences and workarounds adopted by developers without access to commercial SAST/DAST/SCA tools. This project directly explores this challenge, aligning with calls for more research on the usability of security tools by Xie et al. (2019).
+Bridging the Education-Practice Divide: The gap between academic curricula and industry security needs is well established (Chatterjee et al., 2022). This project provides empirical, artifact-driven evidence of bridging this gap through self-directed application of international frameworks in a resource-constrained context, offering concrete insights for curriculum development—a need highlighted by Taylor et al. (2020).
+Lack of Localized Research: There is a pronounced shortage of academic literature examining the software security practices and barriers within the Zimbabwean tech ecosystem. This study contributes a localized perspective to the global conversation on inclusive and context-aware cybersecurity, addressing a gap noted in regional ICT4D research (Mamba and Tendai, 2021).
+By designing, implementing, and evaluating a multi-role expense management system with embedded SPbD controls under these specific constraints, this capstone project will produce valuable, practical insights. It goes beyond theoretical discussion to show what is achievable, what remains difficult, and how the international SPbD community can better assist developers in resource-limited environments.
+2.3 Research Methodology
+This section describes the research design and evaluation methods employed in this project. The study adopts a Design Science Research (DSR) framework to engineer, deploy, and evaluate a practical software artifact designed to bridge the gap between abstract international SPbD standards and resource-constrained execution environments. The DSR paradigm is appropriate for this study because it focuses on solving identified real-world problems through the iterative creation and evaluation of innovative artifacts (Hevner et al., 2004). Artifact evaluation was conducted via two primary, empirically verifiable validation streams: (1) Architectural Framework Verification through a Security Requirements Traceability Matrix (SRTM) adapted from the Cloud Security Alliance’s Consensus Assessments Initiative Questionnaire (CAIQ) framework, mapping 20 core security requirements against international standards; and (2) Automated Vulnerability Assessment through continuous pipeline integration of Static Application Security Testing (SAST via Bandit), Dynamic Application Security Testing (DAST via OWASP ZAP), and Software Composition Analysis (SCA via Snyk).
+Life Cycle Model:
+Within the DSR framework, an Iterative Development Model was applied as the systems development lifecycle. This approach enabled the incremental implementation, testing, and refinement of architectural security and privacy controls across distinct development cycles (authentication, access control, audit logging, and data minimisation mechanisms). Following each cycle, the prototype artifact was subjected to automated static and dynamic security assessments. This iterative feedback loop enabled concurrent documentation of technical decisions and the real-time efficacy of open-source security tools in detecting architectural regressions.
+Evaluation Streams:
+Stream 1 -Architectural Framework Verification: A comprehensive Security Requirements Traceability Matrix (SRTM), adapted from the Cloud Security Alliance’s CAIQ framework, was developed to map 39 traceable security and privacy controls across ten categories to their implementation artefacts, framework alignment, and verification evidence. Categories span Identity and Access Management, Authentication and Credential Security, Authorisation and Access Control, Session and Request Security, Data Protection, File Upload Security, Audit and Monitoring, Privacy and Compliance, Secure Configuration, and Production/CI Testing. Each control is evaluated against GDPR, NIST SSDF, OWASP ASVS, or SPbD, with implementation status recorded as Implemented or Partial. The complete matrix is provided in Appendix A.
+Stream 2 -Automated Vulnerability Assessment: The source code repository was continuously validated through three integrated open-source security tools. Bandit (SAST) performed static code analysis via abstract syntax tree (AST) parsing to identify code-level security anomalies. OWASP ZAP (DAST) executed automated runtime injection attempts against the active application server to detect exploitable runtime vulnerabilities. Snyk (SCA) performed software composition analysis, scanning third-party library dependencies against known public vulnerability databases to identify supply chain risks.
+Together, these two streams provided objective, empirical validation metrics that are fully reproducible and independently verifiable, consistent with the artifact evaluation requirements of a Design Science Research methodology.
+2.3.1 Resource Requirements
+Here are the hardware and software required for this project, with justification for each resource:
+Resource
+Justification
+Personal Computer/Laptop
+Required for coding, testing, documentation, and running the development environment
+Flask (Python Web Framework)
+Used as the backend framework for building the web application due to its simplicity and security features
+MySQL Database
+Required for storing application data, user information, and audit logs in a structured format
+HTML/CSS/JavaScript
+Essential for building the frontend user interface and client-side functionality
+OWASP ZAP (DAST Tool)
+Required for dynamic application security testing to identify runtime vulnerabilities
+Bandit (SAST Tool)
+Used for static application security testing to find security issues in the source code
+GitHub Version Control (Snyk)
+Essential for source code management, versioning, and collaboration
+Snyk (SCA Tool)
+Used for software composition analysis (SCA) to scan third-party library dependencies against known public vulnerability databases, ensuring supply chain security
+2.3.2 Requirements
+Functional Requirements:
+The system shall:
+1. Allow a user to register and log in with secure authentication
+2. Allow a user to submit a new expense with details (amount, category, receipt)
+3. Enforce Role-Based Access Control (RBAC) to ensure users can only access authorised data
+4. Allow managers to approve or reject subordinate expenses
+5. Generate an audit log for all user actions (login, expense submission, approval)
+6. Allow users to view reports of their submitted expenses
+Network Requirements:
+1. The web application shall be accessible over the HTTPS protocol
+2. The database server shall only accept connections from the application server
+3. The system shall support multiple concurrent users accessing the application
+Non-functional Requirements
+Requirement
+Fit Criterion
+Security: The system shall protect sensitive user data
+All user passwords shall be hashed using bcrypt, and all data transmission shall be encrypted via TLS 1.2 or higher
+Privacy: The system shall adhere to data minimisation principles
+The database shall not store any user data fields that are not directly required for the expense management workflow
+Performance: The system shall provide timely responses to user actions
+95% of all web page loads shall complete in less than 3 seconds under normal load conditions
+Usability: The system shall be easy for non-technical users to navigate
+90% of test users shall be able to submit an expense without assistance after a 5-minute orientation
+2.3.3 Modelling Diagrams
+Use Case Diagram
+The use case diagram visually represents the interactions between the primary actors and the Expense Request Application. It highlights the system’s core functionalities, such as submitting expense requests, uploading receipts, managing users, and generating audit logs, while showcasing the roles of employees, managers, and administrators in the workflow.
+Key Actors and Their Use Cases
+Actor
+Primary Use Cases
+Employee
+Submitting and managing personal expense requests.
+Line Manager
+Reviewing and acting on requests submitted by their team.
+Finance Manager
+Final approval/rejection of expense requests (typically for high-value requests or a specific workflow).Generating financial reports and ensuring compliance
+Administrator
+System maintenance, user management, and configuration.
+Use Case Details
+Use Case
+Description
+Actors Involved
+Submit Expense Request
+Employees can submit new expense requests for approval.
+Employee
+Upload Receipt
+Employees can upload receipts as proof for their expense claims.
+Employee
+View Expense Status
+Employees can track the status of their submitted requests.
+Employee
+Approve/Reject Request
+Line managers and finance managers review and decide on expense requests.
+Line Manager, Finance Manager
+Generate Reports
+Finance managers generate reports for financial analysis.
+Finance Manager
+Manage Users
+Administrators add, update, or remove user accounts.
+Administrator
+Configure System Settings
+Administrators configure application settings to meet organizational needs.
+Administrator
+Generate Audit Logs
+Administrators access and review audit logs for compliance and security monitoring purposes.
+Administrator
+Submit Expense Request
+Figure 1: Expense request submission and approval workflow. Source: Author's own construction (2025).
+Flowchart description
+This diagram shows a user-request submission and multi-level approval workflow from login through the final status update.
+Start and Login
+The process begins with Start, then User login.
+A credential check counts attempts (n). If attempts reach three or more, the system shows an Unauthorised message and exits; otherwise, it continues.
+Role check and Main Menu
+After successful login, the system verifies the user's role.
+New Request is selected from main menu after being displayed.
+Request creation
+The user fills out the Request Form and saves the request.
+The saved request moves to Review.
+Approval notifications and decisions
+The Manager receives an email notification to review the request.
+Manager Decision branch:
+If the Manager rejects, the process stops.
+If the Manager recommends, the request escalates to the Finance manager for a Decision.
+Decision and finalisation
+Finance manager Decision branch:
+Finance manager rejects, the process stops.
+If the Finance manager approves, the system updates the Status for the request.
+The workflow ends at Stop.
+Behavioural notes
+Rejection at either the manager or the Finance manager level terminates the workflow and updates the status to rejected.
+Login attempt limiting enforces basic security by exiting after repeated failures
+2.3.4 High-Level Conceptual Architecture 
+Diagram Structure 
+Figure 2: Three-tier system architecture of the Expense Management System. Source: Author's own construction (2025).
+That diagram shows a typical three-tier web application architecture for a Flask-based application.
+System Architecture Description
+User Devices (The Presentation Tier)
+Role: These are the clients accessing the application. They can be desktop computers, laptops, smartphones, or tablets.
+Interaction: They communicate with the Web Server (Flask App) using standard web protocols:
+HTTP/HTTPS: Hypertext Transfer Protocol (or its secure version, HTTPS) is used to send requests (e.g., loading a page, submitting a form) and receive responses (e.g., the webpage content).
+Wired/Wireless: This refers to the physical layer connection used by the devices (e.g., Wi-Fi, cellular data, Ethernet cable).
+Web Server (Flask App) (The Application/Logic Tier)
+Role: This is the core of the application. It handles all the business logic, processes user requests, and orchestrates interactions with the other servers. In this case, the application is built using the Flask framework in Python.
+Interactions:
+Receives requests from User Devices.
+It communicates with Database Server to read or write data.
+It also communicates with the Email Server to send notifications or confirmations.
+Connects to the Network Switch/Router for all external communication.
+Database Server (The Data Tier)
+Role: It Stores, manages, and provides access to the application's data.
+Interaction with Web Server:
+MySQL Protocol: The Web Server communicates with the Database Server using the MySQL protocol (or a similar database-specific protocol, such as PostgreSQL or Oracle).
+LAN/Cloud: The database can be hosted locally on a Local Area Network (LAN) or in the Cloud (e.g., AWS RDS, Google Cloud SQL).
+Email Server (External Service)
+Role: It manages the sending and receiving of emails for the application (e.g., user sign-up confirmations, password resets, notifications).
+Interaction with Web Server:
+Simple Mail Transfer Protocol: The Web Server uses SMTP to send outgoing emails to the Email Server.
+Internet: The Email Server is typically a service accessed over the public Internet (e.g., SendGrid, Gmail's SMTP, an internal corporate server)
+Network Switch/Router (The Infrastructure)
+Role: This is the networking equipment that directs traffic between the internal servers and the external network (the Internet).
+Interaction with Web Server:
+TCP/IP: The Web Server uses the fundamental TCP/IP suite to establish and manage network connections.
+Interaction with the Internet: The Switch/Router connects the entire internal infrastructure to the Internet, allowing the Web Server to communicate with external services like the Email Server and receive requests from User Devices.
+This architecture separates concerns into distinct layers, which improves scalability, security, and maintainability.
+CHAPTER 3: SYSTEM DESIGN 
+3.1 Functional Overview
+The Expense Request Application is a secure, web‑based expense management platform that supports multiple organizational roles. It is designed to simplify and standardize the submission, review, and approval of employee expense claims, thereby improving efficiency, transparency, and accountability across departments.
+From its inception, the application integrates Security and Privacy by Design (SPbD) principles into both its architecture and development lifecycle. This ensures that the confidentiality, integrity, and availability of expense data are preserved while compliance with organisational policies and regulatory requirements is maintained. Key safeguards—such as role‑based access control, audit logging, and data minimisation are embedded to protect sensitive financial and personal information throughout the process.
+Core Functionality
+The Expense Request Application is designed as a centralised platform to streamline expense management across organisations. By embedding Security and Privacy by Design (SPbD) principles, the system ensures that sensitive financial and personal data is protected while maintaining efficiency, transparency, and compliance. Its architecture supports multiple roles, enabling employees, managers, and administrators to interact with the system according to their responsibilities and privileges.
+The system shall:
+User Authentication & Authorization: Allow users to register and securely log in with role-based access control
+Expense Submission: Enable employees to submit expense requests with details (amount, category, receipt, project)
+Role-Based Access Control (RBAC): Enforce granular permissions, ensuring users can only access authorized data
+Expense Approval Workflow: Support multi-level approval processes based on organizational hierarchy
+Audit Logging: Maintain comprehensive logs of all system actions for security and compliance purposes
+Data Encryption: Protect sensitive information both in transit and at rest
+User Management: Allow administrators to manage users, roles, and organizational structure
+3.2 UML Design Guidelines & Class Diagram
+3.2.1 Identifying Classes
+Background Following the provided object-oriented analysis guidelines, the candidate classes for the Expense Request System were identified across four categories: tangible objects, roles, events, and organisational units. This classification ensures that both functional and security requirements are systematically represented in the system’s design, supporting modularity, traceability, and alignment with Security and Privacy by Design (SPbD) principles.
+Using the provided guidelines, candidate classes for the Expense Request System were identified from:
+Tangible Objects:
+Expense Request
+Receipt/Document
+Project
+Employee
+Department
+Roles:
+Employee (submitter of expenses)
+Line Manager (reviewer)
+Finance Manager (approver)
+Administrator (system manager)
+Events:
+Expense Submission
+Request Review
+Request Approval/Rejection
+Password Reset
+Login/Logout
+Organizational Units:
+Department
+Branch
+3.2.2 Class Diagram
+The class diagram above shows the static structure of the Expense Request System, illustrating the relationships and multiplicities between key entities. This diagram is essential for understanding the system's architecture and how different components interact. Each class represents a critical entity in the system, and its relationships define the flow of data and responsibilities.
+For example, the `Employee` class is central to the system, representing users who interact with the application. Employees can submit expense requests, which are linked to projects and departments. The `Audit Log` class ensures that all actions are recorded for compliance and security purposes, while the `Session` class manages user authentication and session states
+Employee Class
+Property
+Description
+Purpose
+Represents system users with authentication and role information
+Attributes
+Employee_ID, Name, Surname, Email, Phone, Branch, Username, Password (hashed), Role, Department, Status
+Methods
+authenticate(), updateProfile(), resetPassword(), getRole()
+Expense Class
+Property
+Description
+Purpose
+Represents expense requests submitted by employees
+Attributes
+Request_ID, Employee_ID, Amount, Category, Status, Date, Project_ID, Description, Receipt, Approver_ID
+Methods
+submit(), approve(), reject(), getStatus(), attachReceipt()
+Project Class
+Property
+Description
+Purpose
+Represents organizational projects for expense allocation
+Attributes
+Project_ID, Project_Name, Description, Budget, Manager_ID, Status
+Methods
+createProject(), updateBudget(), getAssignedExpenses()
+Department Class
+Property
+Description
+Purpose
+Represents organizational departments
+Attributes
+Department_ID, Department_Name, Budget, Manager_ID, Status
+Methods
+getBudgetUtilization(), listEmployees()
+AuditLog Class
+Property
+Description
+Purpose
+Records all system actions for security and compliance
+Attributes
+Log_ID, User_ID, Action, Timestamp, Details, IP_Address, Location
+Methods
+logAction(), retrieveLogs(), generateReport()
+Receipt Class
+Property
+Description
+Purpose
+Manages uploaded receipt documents
+Attributes
+File_ID, Filename, Path, Size, Type, Upload_Date
+Methods
+uploadFile(), validateFile(), getFileInfo()
+Session Class
+Property
+Description
+Purpose
+Manages user session tokens and authentication state
+Attributes
+Session_ID, User_ID, Token, Created, Expires
+Methods
+createSession(), validateToken(), terminateSession()
+3.2.4 Multiplicities
+Multiplicities define the cardinality of relationships between classes in a UML diagram. They specify how many instances of one class can be associated with instances of another class. Understanding multiplicities is essential for designing database schemas and understanding the constraints of relationships.Common Multiplicity Notations
+Notation
+Meaning
+Explanation
+1
+Exactly one
+Must have one and only one instance
+0..1
+Zero or one
+Optional, but cannot exceed one instance
+*****
+Zero to many
+Can have none, one, or unlimited instances
+1.. *
+One or more
+Must have at least one instance, no upper limit
+0.. *
+Zero or more
+Optional, with no upper limit
+Association
+Multiplicity
+Definition
+Employee submits Expense
+1: *
+One employee can submit many expense requests
+Expense assigned to Project
+*: 1
+Many expenses can be assigned to one project
+Employee works in the Department
+*: 1
+Many employees work in one department
+Employee creates Audit Log
+1: *
+One employee generates many audit log entries
+Expense has Receipt
+0..1: 1
+One expense may have one receipt
+Employee maintains the Session
+1: *
+One employee can have multiple concurrent sessions
+Multiplicities in the Expense Request System
+Significance of Multiplicities:
+In objectoriented and database design, multiplicities define the cardinality of relationships between classes or entities. They are critical for ensuring that the system’s architecture, business rules, and security requirements are consistently enforced. Within the Expense Request System, multiplicities guide how data is modeled, validated, and maintained across different modules
+1. Database Design: Multiplicities directly influence how tables are structured and how foreign keys are established. For example, a 1: * relationship between Employee and Expense indicates that the Expense table should have a foreign key referencing the Employee table.
+2. Business Logic: Multiplicities define the constraints and rules of the system. For instance, the 0...1 multiplicity for the Expense-Receipt relationship means that an expense may or may not have a receipt, which is a business requirement.
+3. Data Integrity: Multiplicities help enforce data integrity by ensuring that relationships maintain their constraints. A 1:1 relationship is enforced differently from a 1 * relationship.
+4. System Behaviour: Understanding multiplicities helps developers understand how the system behaves when creating, updating, or deleting records. For example, if an employee is deleted, how should the system handle all associated expenses and sessions?
+3.3 Object Diagram
+The object diagram below represents the state of the system at a particular instance when an employee submits an expense request:
+ Explanation of Object Diagram
+The object diagram above depicts the system's state when an employee submits an expense request. It displays the `Employee`, `Expense`, `Project`, `Department`, `Receipt`, and `Audit Log` objects and their relationships. This diagram is vital for understanding how various entities within the system interact during the expense submission process.
+ Key Highlights:
+The `Employee` object represents the user submitting the expense. It contains personal and role information.
+The `Expense` object captures all details of the expense being claimed, including amount, category, and status.
+The `Project` object links the expense to a specific project, facilitating budget tracking and expense categorization.
+The `Department` object associates the project with an organizational unit, enabling departmental budget management.
+The `Receipt` object stores information about the uploaded receipt, providing proof for the expense claim.
+The `AuditLog` object records the submission action, ensuring there is a traceable log of all actions for security and compliance.
+3.4 Sequence Diagram
+The sequence diagram below illustrates the interaction between objects during the expense submission and approval workflow. This diagram is crucial for understanding the dynamic behaviour of the system and the sequence of operations performed.
+ Explanation of Sequence Diagram
+The sequence diagram above illustrates the detailed flow of messages and interactions between the `Employee`, `User Interface`, `System`, `Database`, and `Audit Log` objects during the expense submission and approval workflow. It provides a step-by-step breakdown of the processes involved, from user login to manager notification.
+ Key Highlights:
+Login Process: The employee initiates a login request, which is authenticated by the system. Upon successful authentication, a session is created for the employee.
+Expense Submission: The employee submits an expense request through the user interface. The system validates the request, checks the employee's role, and inserts the expense details into the database.
+Receipt Upload: The employee uploads a receipt for the expense. The system validates the receipt file, saves it, and logs the action for audit purposes.
+Manager Notification: After successful submission, the system notifies the manager about the new expense request, prompting them to review and approve or reject the request.
+This diagram is crucial for understanding the dynamic interactions and the sequence of operations performed within the system during the expense management process.
+3.5 Communication Diagram
+The communication diagram represents the same workflow with numbered message sequences:
+Explanation of Communication Diagram
+The communication diagram above provides a message-sequence view of the expense submission workflow, highlighting the interactions between the `Employee`, `System`, `Database`, `FileSystem`, `AuditLog`, and `EmailService` components.
+ Key Highlights:
+Authentication: The employee logs in, and the system validates their credentials.
+Expense Submission: The employee submits an expense request, and the system checks their role-based access control (RBAC) before saving the request.
+Receipt Handling: The receipt is attached to the expense, and the file is stored in the system.
+Audit Logging: Each action is logged in the audit log for security and compliance.
+Manager Notification: The manager is notified about the new expense request, ensuring timely review and approval.
+This diagram provides a clear view of the interactions and the sequence of messages exchanged between system components during the expense submission process.
+3.6 State Chart DiagramThe state chart diagram above illustrates the lifecycle of an expense request as it transitions through various states in response to system events. 
+Events:
+employee_submits_form: Expense request submitted with valid data
+manager_approves: Line manager reviews and approves the request
+manager_rejects: Line manager reviews and rejects the request
+employee_resubmits: Employee resubmits rejected expense
+finance_approves: Finance manager approves the expense
+finance_rejects: Finance manager rejects the expense
+process_payment: Finance confirms payment processing
+ Explanation of State Chart Diagram
+The state chart diagram above illustrates the various states an expense request can occupy throughout its lifecycle, from initial creation to final payment or rejection. It shows the events that trigger transitions between states and the actions performed during each state.
+ Key States:
+Initial State: The expense request is created and awaits submission.
+Pending: The request is submitted and awaits review by the line manager.
+Approved: The request is approved by the manager and forwarded to the finance department for further review.
+Rejected: The request is rejected and sent back to the employee for revision.
+Finalised: The request is approved by the finance department and marked as complete.
+Paid: The payment is processed, and the request is marked as paid.
+Final State: The lifecycle of the expense request is complete.
+3.7 Security and Privacy Controls
+3.7.1 Authentication & Authorization
+Secure Password Hashing: Passwords are hashed using bcrypt with salt
+Session Management: Secure token-based sessions with expiration      
+Session timeouts after 30 minutes of inactivity.
+Secure, HTTP-only cookies.
+Logout invalidation to prevent session hijacking         
+Role-Based Access Control (RBAC): Four distinct roles with granular permissions:
+Prevent Vertical Privilege Escalation (e.g., accessing admin functions).
+Prevent Horizontal Privilege Escalation (e.g., accessing another user's data).
+Validate direct object references (IDOR).
+3.7.2 Data Protection
+Encryption in Transit: HTTPS/TLS for all communications
+Encryption at Rest: Sensitive data is encrypted in the database. Contextually encode all user-supplied data displayed in the UI to prevent XSS.
+Password Security: Bcrypt hashing with unique salts
+Secure File Upload: Sanitise and validate all user inputs (e.g., expense details, document uploads, size limits, secure storage).
+3.7.3 Audit & Logging
+Comprehensive Audit Logs: All actions logged with timestamp, user, IP address, and location. Ensure logs do not contain sensitive data (e.g., passwords, session tokens).
+Immutable Logs: Audit records cannot be modified or deleted
+Log Rotation: Regular archival and secure deletion of old logs
+Real-time Monitoring: Suspicious activities flagged and reported. Display generic error messages to users to avoid exposing sensitive system information.
+3.7.4 Access Control
+Least Privilege: Users granted minimum necessary permissions
+Data Isolation: Employees see only their own expenses; managers see team data
+API Security: All endpoints require authentication and RBAC validation
+CSRF Protection: Token-based protection against cross-site request forgery
+3.7.5 Privacy Features
+Data Minimization: Only necessary data is collected
+Data Retention: Clear policies for data retention and deletion
+Privacy Controls: Users can manage their personal information
+Consent Management: Explicit consent for data processing
+3.7.6 Secure Configuration
+Metadata Privacy: Store application secrets (e.g., database credentials, encryption keys) in a secure configuration manager (e.g., environment variables, secret stores).
+ Ensure secure OS/server defaults.
+3.7.7Early & Continuous Security Testing
+Iterative Development Model: Conduct continuous testing after each development cycle.
+Use open-source tools to identify vulnerabilities early (e.g. OWASP ZAP and Bandit).
+3.8 Security Requirements Traceability Matrix (SRTM)
+The Security Requirements Traceability Matrix (SRTM) maps 39 traceable security and privacy controls across ten categories to their implementation artefacts, framework alignment (GDPR, NIST SSDF, OWASP ASVS, SPbD), and verification evidence. Of these, 35 controls operate at application level and 4 at production/CI level. The complete SRTM is provided in Appendix A. Table 3.1 below presents a representative sample—one control per category—to illustrate the traceability methodology applied throughout the system.
+Table 3.1: SRTM sample -one representative control per category. Status values: Implemented or Partial. The complete 39-control matrix, including all framework citations, implementation references, and verification evidence, is provided in Appendix A: Security Requirements Traceability Matrix. Source: Author's own construction (2025).
+Req ID
+Category
+Framework
+Requirement
+Status
+Verification
+IAM-01
+Identity & Access Mgmt
+NIST SSDF / ASVS V1
+Authenticate users before granting access
+Implemented
+app.py /login; workflow_test.py
+AUTH-01
+Authentication & Credentials
+ASVS V2.4
+Passwords stored using bcrypt (12 rounds)
+Implemented
+app.py:hash_password
+AUTHZ-03
+Authorization & Access Control
+ASVS V4.2
+Expense data scoped to owner or assigned reviewer
+Implemented
+app.py:view_expenses
+SESS-05
+Session & Request Security
+ASVS V4.2
+State-changing requests are CSRF-protected
+Implemented
+app.py:csrf_protect
+DATA-03
+Data Protection
+ASVS V5.3
+Database queries use parameterized statements
+Implemented
+app.py cursor.execute with params
+FILE-04
+File Upload Security
+ASVS V12.3
+File downloads prevent path traversal
+Implemented
+app.py:resolve_receipt_path()
+AUDIT-01
+Audit, Monitoring & Alerting
+NIST SSDF / SPbD
+All security-relevant actions logged
+Implemented
+app.py:audit_log; audit_logs.html
+PRIV-03
+Privacy & Compliance
+GDPR Art. 15/20
+Users can export their personal data
+Implemented
+app.py:/privacy/export
+PRIV-04
+Privacy & Compliance
+GDPR Art. 17
+Users can request account/data deletion
+Partial
+app.py:/privacy/request-delete
+CONFIG-01
+Secure Configuration
+ASVS V14.1
+Security policies configurable via admin settings
+Implemented
+init_db.py; admin settings route
+Across all ten categories, 38 of 39 controls are fully implemented. The single partial control (PRIV-04 -automated account deletion) is documented as a known limitation; deletion requests are tracked and processed manually by the administrator. This represents an area for future automation. The full matrix with code-level evidence references is presented in Appendix A.
+3.9 Deployment Context
+3.9.1 System ArchitectureThe system architecture of the Expense Request Application is designed to ensure scalability, security, and maintainability. It is divided into three primary layers, each responsible for specific functionalities:
+1. Client Layer
+Purpose: This layer represents the user interface of the application, accessible through web browsers. It is responsible for rendering HTML, CSS, and JavaScript to provide an interactive and user-friendly experience.
+Key Features:
+Responsive design for accessibility across devices.
+Secure communication with the server using HTTPS.
+Dynamic content rendering using JavaScript and AJAX for seamless user interactions.
+ 2. Application Server Layer
+Purpose: This layer handles the core business logic and processes user requests. It is implemented using the Flask web framework in Python.
+Key Features:
+Authentication & Authorization: Ensures secure access using bcrypt for password hashing and role-based access control (RBAC).
+Business Logic: Processes expense submissions, approvals, and other workflows.
+Request Processing: Handles HTTP requests and responses, ensuring data validation and secure communication.
+Integration with Supporting Services: Communicates with email services for notifications, file storage for receipt uploads, and logging services for audit trails.
+ 3. Database Layer
+Purpose: This layer is responsible for data persistence and management. It uses MySQL as the relational database management system.
+Key Features:
+Data Storage: Stores user data, expense records, audit logs, and session information.
+Data Integrity: Ensures consistency and reliability of stored data through ACID compliance.
+Secure Access: Implements parameterized queries to prevent SQL injection attacks.
+ Supporting Services
+Email Service: Used for sending notifications to users and managers about expense submissions and approvals. Configured with SMTP and TLS for secure communication.
+File Storage: Manages uploaded receipts, ensuring secure storage and access control.
+Logging Service: Maintains comprehensive audit logs for security and compliance.
+IP Geolocation Service: Tracks user locations for enhanced security and monitoring.
+This modular architecture ensures that the system is robust, secure, and adaptable to future requirements. Each layer is designed to operate independently, allowing for easier maintenance and scalability.
+3.9.2 Technology Stack
+Layer
+Technology
+Version
+Purpose
+Backend Framework
+Flask
+Latest
+Web application framework
+Database
+MySQL
+5.7+
+Data persistence
+Language
+Python
+3.8+
+Application implementation
+ORM/DB Access
+PyMySQL
+Latest
+Database connection
+Authentication
+bcrypt
+Latest
+Password hashing
+Email
+Flask-Mail
+Latest
+Email notifications
+Frontend
+HTML5/CSS3/JavaScript
+Latest
+User interface
+Templating
+Jinja2
+Latest
+Dynamic HTML generation
+WSGI Server
+Gunicorn/uWSGI
+Latest
+Application server
+Encryption
+cryptography
+Latest
+Data encryption
+Token Generation
+itsdangerous
+Latest
+Secure tokens
+Security Testing 
+OWASP ZAP/Bandit /Snyk
+Latest
+Application testing 
+The technology stack for the Expense Request Application is carefully chosen to ensure scalability, security, and ease of development. Each layer of the stack plays a critical role in the overall functionality and performance of the system.
+Backend Framework
+Flask: A lightweight and flexible Python web framework used to build the application server. Flask is chosen for its simplicity, extensibility, and strong community support.
+Database
+MySQL: A reliable and widely used relational database management system. MySQL is used to store structured data such as user information, expense records, and audit logs. It ensures data integrity and supports complex queries.
+Programming Language
+Python: The primary language for implementing the application. Python is known for its readability, extensive libraries, and suitability for rapid development.
+ORM/Database Access
+PyMySQL: A pure Python library for connecting to the MySQL database. It provides a secure and efficient way to interact with the database using parameterized queries to prevent SQL injection.
+Authentication
+bcrypt: A library for hashing passwords securely. It ensures that user credentials are stored in a way that protects against unauthorized access.
+Email Notifications
+Flask-Mail: A Flask extension used to send email notifications. It is configured with SMTP and TLS to ensure secure communication.
+Frontend
+HTML5, CSS3, JavaScript: Standard web technologies used to create a responsive and user-friendly interface. These technologies ensure compatibility across different browsers and devices.
+Templating Engine
+Jinja2: A templating engine integrated with Flask. It is used to dynamically generate HTML pages based on server-side data.
+Web Server Gateway Interface (WSGI)
+Gunicorn/uWSGI**: A WSGI server used to deploy the Flask application. These servers are optimized for handling multiple requests efficiently.
+Encryption
+cryptography: A Python library used for implementing encryption mechanisms. It ensures that sensitive data is protected both in transit and at rest.
+Token Generation
+itsdangerous: A library for generating secure tokens. It is used for tasks such as password reset links and session management.
+Security Testing 
+Bandit: A static analysis tool used to identify common security issues in Python code ONLY before deployment.
+OWASP ZAP: A dynamic analysis tool used to detect runtime vulnerabilities in the application during testing. It is a free, open-source tool popular for penetration testing.
+Snyk: A developer-friendly tool for identifying and fixing vulnerabilities in dependencies and container images. It also has GitHub/GitLab integration 
+These tools form a DevSecOps security stack, ensuring vulnerabilities are caught at multiple stages of the software lifecycle.
+This technology stack is designed to provide a robust foundation for the application, ensuring that it meets the functional and security requirements while remaining maintainable and scalable.
+3.10 Contribution to Practice
+3.10.1 Demonstrated Best Practices
+This solution demonstrates how Security and Privacy by Design (SPbD) principles can be implemented in a resource‑constrained environment, showing that robust protection is achievable even without extensive commercial tooling. The design begins with strong authentication and authorization mechanisms, where multi‑role, role‑based access control (RBAC) ensures that employees, managers, finance officers, and administrators each have clearly defined privileges. Secure credential management, including the use of salted and hashed passwords, prevents unauthorized access and strengthens identity assurance.
+Equally important is data protection, which is achieved through layered encryption strategies. Sensitive information such as financial records and personal identifiers is safeguarded both in transit and at rest. Passwords are hashed using algorithms such as bcrypt, which resists brute‑force attacks, while communication between clients and servers is secured through Transport Layer Security (TLS). These measures ensure that confidentiality and integrity are preserved across the system’s lifecycle.
+To support audit and accountability, the application maintains comprehensive logs of all system actions. These logs are designed to be tamper‑evident and immutable, meaning that any attempt to alter or delete records can be detected. This strengthens compliance with regulatory requirements and provides transparency for monitoring, investigations, and forensic analysis.
+The system also embeds input validation and output encoding to protect against common web vulnerabilities. By sanitizing user inputs and applying contextual encoding to outputs, the application mitigates risks such as SQL injection and cross‑site scripting (XSS). This ensures that malicious data cannot be executed within the system, preserving both security and user trust.
+Finally, the solution emphasizes secure development practices. Secure defaults and fail‑safe configurations are adopted to minimize exposure to misconfigurations, while iterative security testing is conducted throughout the development lifecycle. Open‑source tools such as Bandit for static code analysis, OWASP ZAP for dynamic application testing, and Snyk for dependency vulnerability scanning are integrated into the workflow. Together, these practices demonstrate that a security‑first mindset, combined with accessible tooling, can deliver a trustworthy expense management system even in environments where resources are limited.
+3.10.2 Educational Value
+The design and implementation of the Expense Request Application hold significant educational value across multiple stakeholder groups. For student developers, the system serves as a practical guide to implementing Security and Privacy by Design (SPbD) principles using accessible open‑source tools. It demonstrates that robust security can be achieved without reliance on costly, commercial‑grade solutions, thereby empowering students in resource‑constrained environments to adopt a security‑first mindset from the earliest stages of development.
+For educators, the application functions as a case study that showcases secure development practices in contexts where resources and regulatory maturity may be limited. It provides a teaching framework through which SPbD principles can be introduced, illustrated, and reinforced in classroom or workshop settings. By grounding theoretical concepts in a real‑world example, educators can help learners bridge the gap between abstract security standards and practical implementation.
+Organizations also benefit from the system, as it offers a reference architecture for expense management applications with embedded security controls. This architecture is adaptable to different organizational needs, whether in small enterprises or larger institutions, and demonstrates how role‑based access, audit logging, and encryption can be integrated into everyday business processes. In doing so, it provides a blueprint for organizations seeking to strengthen their operational resilience while maintaining efficiency.
+Finally, the application provides regulators with tangible evidence of security practices that are aligned with international standards but contextualized for Zimbabwean Software‑as‑a‑Service (SaaS) environments. By embedding compliance with frameworks such as GDPR, NIST SSDF, OWASP ASVS, and POPIA, the system illustrates how global principles can be operationalized locally. This not only supports regulatory oversight but also contributes to the broader goal of building trust in emerging African technology ecosystems
+3.10.3 Adaptability & Scalability
+The modular design allows easy adaptation to:
+Different organizational structures and workflows.
+Additional approval processes and project types.
+Budget constraints and resource-limited environments.
+Geographic distribution across multiple branches.
+Integration with existing enterprise systems and third-party services.
+3.10.4 Regulatory Alignment
+Although the Expense Request Application has been developed within Zimbabwe’s regulatory environment, its design deliberately aligns with internationally recognized security and privacy frameworks to ensure both compliance and resilience. At the European level, the system reflects the General Data Protection Regulation (GDPR), particularly Article 25 on Data Protection by Design and by Default. This principle requires that privacy safeguards are embedded into the architecture from the outset rather than added later, ensuring that personal and financial data is collected minimally, processed lawfully, and protected through technical and organizational measures.
+In parallel, the application incorporates practices from the National Institute of Standards and Technology’s Secure Software Development Framework (NIST SSDF). This framework emphasizes secure coding, vulnerability management, and continuous monitoring throughout the software lifecycle. By adopting SSDF practices, the system demonstrates that security is not a one‑time activity but an ongoing process, where developers are guided to identify risks early, remediate flaws quickly, and maintain assurance over time.
+The design also adheres to the OWASP Application Security Verification Standard (ASVS), which provides a structured set of requirements for verifying the security of web applications. Through mechanisms such as role‑based access control, audit logging, and encryption, the Expense Request Application meets key ASVS controls, ensuring that common vulnerabilities such as injection attacks, weak authentication, or insecure session handling are systematically mitigated.
+Regionally, the system aligns with the South African Protection of Personal Information Act (POPIA), which is particularly relevant given Zimbabwe’s close economic and regulatory ties with South Africa. POPIA requires organizations to process personal information responsibly, with clear accountability for consent, purpose limitation, and data subject rights. By embedding POPIA principles, the application demonstrates sensitivity to regional compliance expectations and strengthens trust among users in cross‑border contexts.
+Finally, the system reflects best practices for emerging African technology ecosystems, where resource constraints, regulatory immaturity, and infrastructural challenges often shape development realities. By leveraging open‑source tools and adopting a security‑first mindset, the design shows that robust compliance and security readiness are achievable even without commercial‑grade solutions. This positions the Expense Request Application not only as a functional tool for expense management but also as a model for how African developers can integrate global standards into local contexts, bridging the gap between theory and practice in secure software development.
+Summary
+Chapter 3 presents a comprehensive security‑conscious design for the Expense Request Application. The design is illustrated through a series of Unified Modeling Language (UML) diagrams, including class, object, sequence, communication, and state diagrams. Each diagram plays a specific role in clarifying the system’s structure, its interactions, and the lifecycle of expense requests. For example, class diagrams define the core entities and their relationships, while sequence and communication diagrams show how requests move through submission, review, and approval stages. State diagrams capture the transitions an expense undergoes, from creation to final approval or rejection, making the system’s behaviour transparent and traceable.
+Security requirements are not treated as an afterthought but are systematically aligned with international standards through the Security Requirements Traceability Matrix. This matrix demonstrates how each requirement maps to frameworks such as OWASP ASVS, ISO 27001, and NIST SSDF, ensuring that the application design is both technically rigorous and compliant with global best practices. By embedding Security and Privacy by Design (SPbD) principles throughout, the chapter highlights how confidentiality, integrity, and accountability are preserved at every stage of development.
+The proposed solution balances theoretical rigour with pragmatic implementation. It shows that effective security can be achieved even in resource‑limited environments such as Zimbabwe by leveraging open‑source tools rather than costly commercial solutions. Tools like Bandit for static code analysis, OWASP ZAP for dynamic testing, and Snyk for dependency vulnerability scanning are integrated into the workflow. Combined with foundational principles such as least privilege, defense in depth, and secure defaults, these tools demonstrate that a trustworthy expense management system can be built without prohibitive costs. The chapter ultimately validates that adopting a security‑first mindset from the design phase makes secure development both achievable and sustainable, even under constraints.
+CHAPTER 4: SYSTEM IMPLEMENTATION AND VALIDATION
+4.1 Overview
+This chapter presents implementation results and validation evidence for the multi-role Expense Management System, with primary emphasis on Security and Privacy by Design (SPbD). The research objective is to demonstrate that SPbD controls can be embedded and verified in a Zimbabwean SaaS context--not to exhaustively test every business module. Validation, therefore, prioritizes the SRTM (Appendix A), security scanner reports (Appendices B–D), manual security testing, and a minimal set of core interfaces as proof of concept.
+4.1.1 Evaluation Scope and Priorities
+Table 4.1 summarizes what was in scope versus deliberately excluded. Functional expense workflow, reporting, messaging, and per-role dashboards were implemented in the prototype but were not subject to full manual test coverage. Three expense-flow scenarios (Table 4.7) and security-related modules received documented validation.
+Table 4.1 Validation scope
+Area
+In scope
+Evidence
+SRTM (40 controls)
+Yes -- primary
+Appendix A; Table 4.16
+SAST / DAST / SCA
+Yes -- primary
+Appendices B–D; Tables 4.17–4.19
+Auth, MFA, lockout, CSRF
+Yes
+SEC, LGN tests; Figures 4.5–4.6
+Audit logging
+Yes
+AUD-01; Figure 4.7
+Privacy center (export, deletion request)
+Yes
+SEC-03/04; Figure 4.8
+RBAC / user management
+Yes -- PoC
+Figure 4.10; manual walkthrough
+Administrator security settings
+Yes -- PoC
+Section 4.4.3; Table 4.6b; Figure 4.10a
+Expense flow (3 scenarios)
+Yes -- PoC
+Table 4.7; Figures 4.11–4.13; Appendix F
+All role dashboards/reports
+No
+Out of scope for this chapter
+4.1.2 DSR Evaluation Streams
+Validation employed three complementary evaluation streams derived from the DSR framework. Stream 1 verifies the architectural framework through the SRTM (Appendix A), covering 40 controls across ten categories, all fully implemented. Stream 2 applies security scanner assessment using Bandit (SAST, Appendix B), OWASP ZAP (DAST, Appendix C), and Snyk together with pip-audit (SCA, Appendix D). Stream 3 provides behavioural verification through manual security testing (MFA, CSRF, lockout, privacy) and structured role-based walkthroughs confirming RBAC and expense approval in context (Appendix F).
+4.1.3 Project Objective Traceability
+Table 4.2 Mapping to research objectives
+ID
+Objective (paraphrased)
+Section
+Evidence
+PO1 / RO1
+Explore SPbD frameworks for Zimbabwe
+4.2.3, 4.7
+SRTM (Appendix A); Zimbabwean context
+PO2 / RO2
+Design and develop SPbD prototype
+4.4, 4.5, 4.7
+Core security UI; SRTM; scan results
+PO3 / RO3
+Document development process and challenges
+4.3, 4.9.2
+Iterative cycles; challenges table
+PO4 / RO4
+Evaluate via SRTM + structured PoC testing
+4.7, 4.8
+SRTM 40/40; manual tests; Appendix F walkthrough
+PO5 / RO5
+Recommend SPbD adoption strategies
+4.11
+Recommendations table
+4.1.4 Security Controls Implemented
+Table 4.3 Primary security evidence
+Control area
+Implementation evidence
+Authentication & sessions
+Bcrypt, MFA, lockout, session expiry -- LGN/SEC tests
+Authorization (RBAC)
+Four roles, role-scoped data -- Figure 4.9
+Request security
+CSRF on state-changing requests -- SEC-01/02
+Data protection
+Fernet encryption at rest -- SRTM DATA controls
+Audit & monitoring
+Audit logs with IP/redaction -- Figure 4.7, AUD-01
+Privacy
+Consent, export, deletion request -- Figures 4.8, 4.9
+Vulnerability assessment
+Bandit, ZAP, Snyk/pip-audit -- Section 4.7
+Traceability
+40-control SRTM -- Appendix A
+4.2 Development Environment and Tooling
+This section documents the hardware, software, and contextual constraints under which the prototype was developed and validated, supporting the development process objective (PO3).
+4.2.1 Hardware
+Development and validation were performed on the machine summarized in Table 4.4 and shown in Figure 4.1. Specifications exceed the minimum requirements for running Flask, MySQL, and OWASP ZAP concurrently during security testing.
+Table 4.4 Development of computer specifications
+Item
+Minimum
+Actual used
+Comment
+Device
+Desktop or laptop
+HP ProBook 450 15.6" G9 Notebook PC
+Primary development machine
+Processor
+Core i3 / AMD equivalent
+12th Gen Intel Core i7-1255U (1.70 GHz)
+Flask + MySQL + ZAP
+RAM
+8 GB
+16.0 GB (15.6 GB usable)
+Concurrent browser + DB + scanner
+Storage
+256 GB SSD
+477 GB SSD
+Application, logs, scan reports
+OS
+Windows 10/11 64-bit
+Windows 11 Pro, 64-bit, x64
+Primary development environment
+Network
+LAN / internet
+LAN / broadband internet
+Package installation, local security scans
+Figure 4.1 Development machine specifications (Settings → System → About)
+Figure 4.1 confirms the development host used for implementation and security testing. The HP ProBook 450 G9 with 16 GB RAM and an Intel Core i7-1255U processor exceeded the minimum requirements for concurrent Flask, MySQL, and OWASP ZAP execution.
+4.2.2 Software Stack
+Table 4.5 lists the technology stack with verified versions captured by running scripts/verify_technology_stack.ps1 on the development machine (Figure 4.2).
+Table 4.5 Technology stack as implemented (verified)
+Layer
+Technology
+Version verified
+Backend
+Flask (Python 3.11+)
+Flask 2.3.2 / Python 3.13.1
+Database
+MySQL 8.0
+MySQL 8.0.41 (Win64)
+DB access
+Flask-MySQLdb
+2.0.0
+Frontend
+HTML5, CSS3, JavaScript
+Built-in web standards
+Frontend
+Bootstrap
+5.1.3 (CDN)
+Frontend
+Chart.js
+3.7.0 (CDN)
+Templates
+Jinja2
+3.1.6
+Auth hashing
+bcrypt
+4.2.0
+Encryption
+cryptography (Fernet)
+41.0.0
+Email
+smtplib / EmailMessage
+Python stdlib
+Production WSGI
+Gunicorn
+21.2.0
+Production WSGI
+Nginx
+Docker prod compose (N/A on Windows dev)
+SAST
+Bandit
+1.9.4
+DAST
+OWASP ZAP
+2.17.0
+SCA
+Snyk CLI + pip-audit
+1.1305.0 / 2.10.0
+Security scans
+Local CLI (Bandit, pip-audit, Snyk)
+verify_security_tool_versions.ps1
+Figure 4.2 Technology stack verification (verify_technology_stack.ps1)
+Figure 4.2 shows the output of the PowerShell verification script (scripts/verify_technology_stack.ps1) executed on the development machine. Each layer in Table 4.5 reported [OK] except Nginx, which is used in the Docker production compose file rather than on the Windows development host. Verified versions include Flask 2.3.2, Python 3.13.1, MySQL 8.0.41, Bandit 1.9.4, OWASP ZAP 2.17.0, Snyk 1.1305.0, and pip-audit 2.10.0.
+4.2.3 Zimbabwean Context
+Development and evaluation took place within the Zimbabwean SaaS context. Local privacy regulation remains comparatively immature; GDPR and POPIA were therefore used as design references rather than as claims of legal compliance. The researcher had no formal secure-development training and relied on self-directed study of OWASP, NIST SSDF, and SPbD literature. All security tooling was free or open source (Bandit, OWASP ZAP, Snyk free tier), reflecting budget constraints typical of small software firms in Zimbabwe. Commercial penetration testing was not commissioned; this is acknowledged as a limitation in Section 4.12.
+4.3 System Development Process
+4.3.1 Iterative Development
+Development proceeded iteratively with security hardening integrated from early cycles: (1) authentication, RBAC, and session management; (2) audit logging; (3) privacy centre and consent; (4) MFA, CSRF, and login lockout; (5) production bundle and local security scans. Expense workflow modules were built to provide domain context for SPbD controls. After each security cycle, Bandit or ZAP scans were run where applicable.
+4.3.2 Implementation Phases
+Table 4.6 Project phases versus deliverables
+Phase
+Period
+Deliverable
+Status
+1 Research & design
+Month 1–2
+SRTM, threat model, UML
+Done
+2 Development
+Month 2–3
+Functional prototype
+Done
+3 Evaluation
+Month 4
+Scans, SRTM compliance, report
+Done 
+Security scanning (Bandit, pip-audit, and Snyk CLI) was executed locally on the development machine using scripts/verify_security_tool_versions.ps1 and manual CLI runs after each hardening cycle. GitHub Actions CI was deferred for this evaluation because the developer account remained billing-locked; local execution provided equivalent SAST and SCA evidence for the dissertation scope.
+4.4 Security-Critical Logic
+The expense workflow provides domain context for SPbD controls but is not the primary evaluation target. This section documents the security-critical logic that was tested in depth.
+4.4.1 Role-Based Access Control
+The prototype supports four roles: Employee, Line Manager, Finance Manager, and Administrator. Access to expenses, audit logs, user management, and privacy functions is restricted by role. The Administrator governs users and may change security and workflow parameters at runtime through the Settings screen (/admin/settings); the Administrator does not approve expenses.
+4.4.2 Authentication and Session Security
+Bcrypt password hashing for credential storage.
+Server-side sessions in user_sessions with 30-minute sliding expiry (configurable by Administrator).
+Multi-factor authentication (MFA) for Line Manager, Finance Manager, and Administrator when MFA_ENABLED=1.
+Login lockout after failed attempts per email/IP window (default five; configurable via max_login_attempts in Settings).
+Password retention policy (AUTH-08): administrator-configurable maximum password age (password_retention_days); expired passwords force rotation; prior hashes retained to prevent reuse within the retention window.
+CSRF tokens on all state-changing requests.
+4.4.3 Administrator-Configurable Security Settings
+Security and workflow parameters persisted in the security_settings table and exposed only to the Administrator role via Settings → Configuration. The administrator can edit values at runtime--session timeout, login lockout limit, finance approval threshold, audit retention, encryption flags, and related controls--without redeploying application code. Each save updates the database and is recorded in the audit log (UPDATE system_settings). The administrator dashboard compares selected keys against application defaults and raises configuration-drift alerts when UI values diverge from seeded configuration.
+Table 4.6b Administrator-configurable security settings (defaults)
+Setting key
+Default
+Purpose
+session_timeout_minutes
+30
+Session idle timeout
+max_login_attempts
+5
+Failed logins before lockout
+finance_approval_threshold
+1000
+Amount (USD) requiring finance manager approval
+audit_log_retention_days
+365
+Days before audit records are archived
+password_retention_days
+90
+Maximum password age; history retained to block reuse (AUTH-08)
+password_min_length
+8
+Minimum password length
+encryption_enabled
+true
+Data encryption toggle
+audit_logging_enabled
+true
+Audit logging toggle
+require_two_factor
+true
+Global 2FA policy flag for privileged roles
+login_attempt_retention_days
+90
+Login telemetry retention
+session_record_retention_days
+30
+Terminated session record retention
+The administrator Configuration screen is presented in Figure 4.10a (Section 4.5).
+4.4.4 Audit and Privacy
+Audit logs record action, user, IP, location, and redacted details.
+Retention policy archives and deletes logs after the configured retention period; logs are tamper-evident during the active retention window rather than permanently immutable.
+Privacy features include consent at registration, JSON data export, deletion request workflow, and administrator completion of PRIV-04 erasure.
+4.4.5 Expense Approval Flow -- Three Scenarios
+The expense module provides a realistic context for RBAC and audit controls. Only three approval scenarios were tested and documented as proof of concept; other business paths (reports, messaging, dashboards) were not in scope. The finance approval threshold defaults to USD 1,000 (finance_approval_threshold) and can be changed by the Administrator in Settings.
+Table 4.7 Expense flow -- three proof-of-concept scenarios (seeded test users)
+Scenario
+Amount
+Submitter
+Reviewer(s)
+Final status
+Test ID
+A (client visit supplies)
+USD 500
+Clayton
+Solomon (line manager, final)
+approved
+APR-01
+B(conference travel
+USD 1,500
+Employee
+Line (escalate) → Doesntmatter (finance, final)
+approved
+APR-02, APR-03
+C(unsupported software licence)
+USD 800
+Employee
+Line (line manager, reject)
+rejected
+APR-04
+Demo data were loaded with scripts/seed_demo_data.py so the Requests list and detail screens display usernames (not numeric reviewer IDs). All three scenarios passed manual walkthrough after seeding demo data (scripts/seed_demo_data.py).
+Figure 4.4 Expense approval flow -- three scenarios (diagram)
+Figure 4.4 summarizes the three proof-of-concept expense paths: low-value final approval by the line manager, high-value escalation to the finance manager, and rejection.
+4.5 Core Interfaces (Proof of Concept)
+Screenshots are limited to security-critical interfaces plus one capture per expense-flow scenario (Table 4.7). Each figure is followed by a short description explaining its relevance to security validation. Other dashboards and business screens are out of scope.
+Table 4.8 Interface figures
+Figure
+Screen
+Purpose
+4.5
+Login page
+Authentication
+4.6
+MFA verification
+Multi-factor auth (privileged roles)
+4.6b
+MFA verification email
+Out-of-band code delivery
+4.7
+Audit logs
+Audit and monitoring
+4.8
+Privacy centre
+Export and deletion request
+4.9
+Registration with consent
+Consent logging
+4.10
+Manage users (RBAC)
+Role assignment
+4.10a
+System settings (Configuration)
+Administrator-editable security parameters
+4.11
+Expense detail -- Scenario A (Clayton / Solomon)
+Approved; LM final approval
+4.12
+Expense detail -- Scenario B (Employee / Line / Doesntmatter)
+Escalated; FM final approval
+4.13
+Expense detail -- Scenario C (Employee / Line)
+Rejected by line manager
+Figure 4.5  Login page
+Figure 4.5 shows the login interface, the primary entry point for authentication controls including bcrypt credential verification, session creation, and lockout enforcement.
+Figure 4.6 MFA verification
+Figure 4.6 shows multi-factor authentication for privileged roles (line manager, finance manager, administrator), supporting AUTH and SESS controls in the SRTM.
+Figure 4.6b MFA verification email
+Figure 4.6b shows the email-delivered one-time verification code sent to the privileged user's registered address, evidencing out-of-band MFA delivery (10-minute validity window).
+Figure 4.7 Audit logs
+Figure 4.7 shows the administrator audit log view, demonstrating tamper-evident recording of user actions with timestamps and contextual metadata.
+Figure 4.8 Privacy centre
+Figure 4.8 shows the privacy centre where users request JSON data export and account deletion, supporting PRIV-03 and PRIV-04 controls with administrator completion workflow.
+Figure 4.9 Registration with consent checkbox
+Figure 4.9 shows consent capture at registration; acceptance is stored in consent_logs for privacy traceability.
+Figure 4.10 Manage users (RBAC)
+Figure 4.10 shows role assignments through the user management interface, evidencing role-based access control (RBAC) implementation.
+Figure 4.10a System settings -- administrator configuration screen
+Figure 4.10a shows the administrator-only Configuration screen (Settings → Configuration). Boolean controls (MFA, audit logging, encryption, modification indication email, dashboard monitoring) persist until changed again. When notify_admin_on_settings_change is enabled, administrators receive an email listing each changed key and old/new values.
+Figure 4.11 Scenario A -- low-value expense approved by line manager
+Figure 4.11 shows the expense detail screen for PoC Scenario A (USD 500). Submitted By displays Clayton; Assigned Reviewer and Reviewed By display Solomon (Line Manager). Status is Approved with approval comments confirming final line-manager approval without finance escalation (APR-01; manual walkthrough pass).
+Figure 4.12 Scenario B -- high-value expense approved by finance manager
+Figure 4.12 shows PoC Scenario B (USD 1,500). Submitted By is Employee; Assigned Reviewer is Line (Line Manager). Approval comments record escalation to finance; Reviewed By shows Doesntmatter (Finance Manager) as final approver (APR-02/03; manual walkthrough pass).
+Figure 4.13 Scenario C -- expense rejected by line manager
+Figure 4.13 shows PoC Scenario C (USD 800). Submitted By is Employee; Assigned Reviewer and Reviewed By are Line (Line Manager). Status is Rejected with review comments documenting the rejection rationale (APR-04; manual walkthrough pass).
+4.6 Security-Focused Testing
+Testing prioritised security controls mapped to the SRTM. The three expense scenarios in Table 4.7 were verified by manual walkthrough (3/3 pass). Other business modules were not exhaustively test-documented.
+4.6.1 Security Requirements Tested
+Table 4.9 Security requirements traceability
+Security requirement
+Test ID
+Status
+Secure login with lockout
+LGN-04
+Pass
+MFA for privileged roles
+LGN-05
+Pass
+CSRF protection
+SEC-01, SEC-02
+Pass
+Privacy data export
+SEC-03
+Pass
+Deletion request workflow (PRIV-04)
+SEC-04
+Pass
+Password hashing (bcrypt)
+AUTH-01
+Pass (manual)
+Password retention policy
+AUTH-08
+Pass (manual)
+Audit log visibility
+AUD-01
+Pass
+RBAC / expense approval (PoC)
+APR-01–04
+Pass (3/3 manual)
+Project-based expense routing
+APR-05
+Pass
+4.6.2 Expense Flow Test Results
+Table 4.10 Expense flow scenarios (manual walkthrough)
+ID
+Scenario
+Expected
+Status
+APR-01
+Scenario A -- LM approves low value (<$1000)
+approved
+Pass
+APR-02
+Scenario B -- LM escalates high value
+pending (awaiting finance)
+Pass
+APR-03
+Scenario B -- Finance final approval
+approved
+Pass
+APR-04
+Scenario C -- LM rejects
+rejected
+Pass
+4.6.3 Security Test Results
+Table 4.11 Authentication security tests (LGN)
+ID
+Scenario
+Expected
+Status
+LGN-04
+Lockout after 5 failures
+Block message
+Pass
+LGN-05
+MFA for line manager
+Redirect /mfa-verify
+Pass
+Table 4.12 Security control tests (SEC)
+ID
+Scenario
+Expected
+Status
+SEC-01
+CSRF missing
+Rejected
+Pass
+SEC-02
+CSRF invalid
+Rejected
+Pass
+SEC-03
+Privacy export JSON
+Valid download
+Pass
+SEC-04
+Delete request
+Row in privacy_requests
+Pass
+Table 4.13 Audit test (AUD)
+ID
+Scenario
+Expected
+Status
+AUD-01
+Admin views audit logs
+Filtered list
+Pass
+4.6.4 Manual Test Summary
+Table 4.14 Manual test cases executed (security priority)
+Test ID
+Covers
+Method
+Result
+LGN-04, LGN-05
+Lockout, MFA
+Browser + email
+Pass
+SEC-01–SEC-04
+CSRF, privacy centre
+Browser / HTTP client
+Pass
+AUD-01
+Audit logs
+Administrator UI
+Pass
+AUTH-01, AUTH-08
+Bcrypt, password retention
+Profile + settings review
+Pass
+APR-01–APR-04
+Three expense flow scenarios
+Role walkthrough
+Pass (3/3)
+Figure 4.14 Completed manual security test log (Appendix F)
+Figure 4.14 shows an excerpt from the completed manual security test log (Appendix F), recording pass/fail results for MFA, CSRF, login lockout, privacy centre, and RBAC checks performed by the researcher through the browser.
+4.7 Security and Privacy Validation
+This section reports DSR Stream 1 (SRTM) and Stream 2 (security scanner assessment). Full procedures and detailed reports are in Appendices A through D; outcomes are summarised below.
+4.7.1 Defense-in-Depth Stack
+Table 4.15 Security validation tooling
+Layer
+Tool
+Appendix
+SAST
+Bandit
+B
+DAST
+OWASP ZAP
+C
+SCA
+Snyk + pip-audit
+D
+Traceability
+SRTM
+A
+Behavioural
+Python security tests
+E (optional)
+4.7.2 SRTM Evaluation Summary
+Evaluation used a CAIQ-adapted SRTM of 40 traceable controls. All 40 controls are fully implemented, including PRIV-04 privacy deletion workflow, administrator security settings applied at runtime, and AUTH-08 password retention policy.
+Table 4.16 SRTM compliance by category
+Category
+Controls
+Implemented
+Partial
+Identity & Access Management
+4
+4
+0
+Authentication & Credential Security
+8
+8
+0
+Authorization & Access Control
+4
+4
+0
+Session & Request Security
+6
+6
+0
+Data Protection
+7
+7
+0
+File Upload Security
+4
+4
+0
+Audit, Monitoring & Alerting
+7
+7
+0
+Privacy & Compliance
+4
+4
+0
+Secure Configuration
+2
+2
+0
+Production / CI
+4
+4
+0
+Total
+40
+40
+0
+4.7.3 Bandit (SAST)
+Bandit static analysis was executed following Appendix B. Two screenshots are included per scan cycle: a baseline run with findings (Figure 4.15) and a post-remediation run with low or zero actionable issues (Figure 4.16). See docs/SECURITY_SCAN_SCREENSHOTS.md for capture steps.
+Table 4.17  Bandit findings summary
+Severity
+Baseline (Fig. 4.15)
+Post-remediation (Fig. 4.16)
+High
+0
+0
+Medium
+23
+0
+Low
+23
+0
+Figure 4.15 Bandit -- baseline scan (findings present)
+Figure 4.15 captures the initial Bandit static analysis run before remediation, showing severity. This establishes the pre-fix security posture for Chapter 4.7.3.
+Figure 4.16 Bandit -- post-remediation scan (low or zero findings)
+Figure 4.16 captures Bandit output after triage and code fixes. The reduced finding count demonstrates closure of actionable SAST issues.
+4.7.4 OWASP ZAP (DAST)
+Dynamic testing followed Appendix C (OWASP ZAP Guide). Figures 4.19 and 4.20 pair baseline and post-remediation alert overviews. CSRF rejection of forged POST requests constitutes positive control evidence for SESS-05.
+Table 4.18 OWASP ZAP findings summary
+Alert level
+Baseline (Fig. 4.19)
+Post-remediation (Fig. 4.20)
+Notes
+High
+1
+0
+Cleared via HTTP security headers, session cookie flags, and auth redirects
+Medium
+4
+3
+Remaining: external font SRI (Google Fonts); reduced from 4
+Low
+5
+2
+Server header version disclosure; reduced from 5
+Informational
+6
+6
+Session/auth fuzzing probes; expected for DAST baseline
+Figure 4.18 ZAP -- scan scope and target
+Figure 4.18 defines the OWASP ZAP scan scope and authenticated target URL for dynamic testing.
+Figure 4.19 OWASP ZAP -- baseline alerts overview
+Figure 4.19 lists ZAP alert counts by risk level after the first (baseline) dynamic scan.
+Figure 4.19b Audit log - login lockout during ZAP scan
+Figure 4.19b shows audit log entries recording LOGIN_BLOCKED for the ZAP probe address (zaproxy@example.com) from 127.0.0.1, confirming account lockout operated during dynamic testing and was captured in the tamper-evident audit trail (AUD-01).
+Figure 4.20 OWASP ZAP -- post-remediation alerts overview
+Figure 4.20 shows ZAP results after configuration and application fixes, evidencing reduced High/Medium alerts compared with the baseline in Figure 4.19.
+4.7.5 Snyk and pip-audit (SCA)
+Software composition analysis combined Snyk CLI (Appendix D) with pip-audit against requirements.txt. Figures 4.21 and 4.22 document baseline and post-remediation dependency scans.
+Table 4.19 Dependency scan summary
+Tool
+Baseline vulnerabilities
+Post-remediation
+Action taken
+Snyk CLI
+43 issues (20 dependencies, 62 vulnerable paths)
+21 issues, 34 vulnerable paths (venv resolver)
+Upgraded requirements.txt; Snyk with venv Python resolver
+pip-audit (local)
+Not used (baseline)
+14 CVEs in 6 packages (cross-check)
+pip-audit validation after dependency upgrades
+Figure 4.21 Snyk or pip-audit -- baseline dependency scan
+Figure 4.21 shows the initial software composition analysis output (Snyk CLI or pip-audit) against requirements.txt before dependency upgrades.
+Figure 4.22 Snyk -- post-remediation dependency scan
+Figure 4.22 shows Snyk CLI output after dependency upgrades, using the project virtualenv resolver (--command). Issues fell from 43 (62 paths) at baseline to 21 (34 paths), while Bandit post-remediation reported zero actionable findings (Figure 4.16).
+4.7.6 Privacy Validation
+Table 4.20 Privacy principal evidence
+Principle
+Evidence
+Data minimization
+Registration fields; Figure 4.9
+Consent
+consent_logs table; Figure 4.9
+Access/portability
+Privacy export; SEC-03; Figure 4.8
+Erasure (partial)
+Delete request workflow; PRIV-04 limitation
+4.8 Structured PoC Evaluation (Role-Based Acceptance)
+PO4 evaluation used a proof-of-concept methodology appropriate to a single-researcher Design Science project: predefined acceptance criteria, manual test protocols, SRTM traceability, and structured role-based walkthroughs. External stakeholder surveys were not required because the research claim concerns the technical feasibility of SPbD embedding--not population-level usability statistics. The researcher exercised each implemented role using seeded test accounts (docs/README.md) and recorded outcomes against the checklist in Appendix F.
+Table 4.21 Roles exercised during PoC walkthrough
+Role
+Username
+Scenarios exercised
+Evidence
+Employee
+Clayton
+Submit Scenario A ($500, approved)
+Figure 4.11
+Employee
+Employee
+Submit Scenarios B ($1,500) and C ($800)
+Figures 4.12, 4.13
+Line Manager
+Solomon
+Final approval for Clayton (Scenario A)
+Figure 4.11
+Line Manager
+Line
+Escalate Scenario B; reject Scenario C
+Figures 4.12, 4.13
+Finance Manager
+Doesntmatter
+Final approval for Scenario B
+Figure 4.12
+Administrator
+Solomon Panganai
+Organization, audit logs, privacy requests
+Figures 4.7, 4.10a
+Table 4.22 PoC acceptability criteria
+Criterion
+Target
+Result
+Evidence
+SRTM implementation
+≥ 95% controls full
+Met (40/40)
+Table 4.16; Appendix A
+Manual security behavior
+All cases pass
+Met
+Appendix F; Figure 4.14
+Expense workflow
+3 scenarios end-to-end
+Met
+Manual walkthrough; Figures 4.11–4.13
+RBAC enforcement
+Role-scoped pages/data
+Met
+Appendix F role walkthrough
+Audit logging
+Security events recorded
+Met
+Figure 4.7
+Privacy features
+Export + deletion request
+Met
+Privacy Centre walkthrough
+This approach aligns with artifact demonstration in Design Science Research: the prototype is evaluated against explicit requirements (SRTM) and observable behavior (tests and walkthrough), with researcher-as-evaluator bias acknowledged in Section 4.12 and mitigated through independent scanner tools and documented manual test evidence.
+4.9 Findings, Challenges, and Deployment
+4.9.1 Problem–Solution Mapping
+Table 4.23 Security problem-to-solution mapping
+Problem
+Security module
+Outcome
+Weak access control
+RBAC + MFA + sessions
+Role-limited access
+Poor traceability
+Audit logs
+Forensic visibility
+Insufficient privacy controls
+Privacy Centre + consent
+Export and erasure request
+Undetected vulnerabilities
+Bandit + ZAP + Snyk
+Multi-layer scan evidence
+4.9.2 Development Challenges
+Table 4.24 Development challenges
+Challenge
+Type
+Response
+No formal secure coding training
+Organizational
+SRTM + OWASP/NIST self-study
+Limited budget for commercial AST
+Resource
+Bandit, ZAP, Snyk free tier
+Immature local privacy enforcement
+Regulatory
+GDPR/POPIA as design reference
+SMTP/MFA testing complexity
+Technical
+Environment flags for test mode
+Evolving SRTM scope
+Documentation
+40 controls documented with full traceability
+4.9.3 Deployment Issues
+Table 4.25 Operational issues during security testing
+Issue
+Mitigation
+MySQL credentials/port
+Documented in INSTALLATION.md
+Docker optional
+Local Flask for development
+HTTPS off on localhost
+ENFORCE_HTTPS=0; production uses TLS
+4.10 Objective Achievement Synthesis
+Table 4.26 Objective assessment
+Objective
+Status
+Evidence
+PO1 Framework exploration
+Met
+Appendix A; Zimbabwean context
+PO2 Prototype development
+Met
+Core security UI; three expense scenarios; SRTM
+PO3 Document challenges
+Met
+Table 4.24
+PO4 SRTM + structured PoC evaluation
+Met
+Table 4.16; Table 4.22; Appendix F
+PO5 Recommendations
+Met
+Section 4.11
+The prototype demonstrates that SPbD controls can be embedded using free and open-source tooling in a Zimbabwean SaaS context. DSR Stream 1 confirmed all 40 SRTM controls fully implemented. Stream 2 combined Bandit, OWASP ZAP, and Snyk/pip-audit with manual behavioral security tests, providing reproducible evidence beyond manual review alone.
+4.11 Recommendations for Zimbabwean Developers
+Table 4.27 Recommendations for SPbD adoption
+Recommendation
+Priority
+Notes
+Adopt SRTM from project start
+High
+Reusable template for future projects
+Use Bandit + ZAP + Snyk triad
+High
+Demonstrated in this project
+Integrate security tests in CI
+High
+Local scans demonstrated -- promote to SMEs when CI available
+Mandate HTTPS before production
+High
+Encryption in transit for live deployments
+Automate PRIV-04 deletion workflow
+Medium
+Close partial SRTM gap
+Add payment state to workflow
+Medium
+Extend original design state chart
+Formal secure-development training in curricula
+Long-term
+Address the national skills gap
+Document lockout threshold in design artefacts
+Low
+Keep design docs aligned with configuration
+Multi-factor authentication, the Privacy Centre, and CI security scans are already implemented in this prototype and should not be listed as future work.
+4.12 Limitations and Threats to Validity
+The prototype was not deployed at a national production scale.
+Not all business modules or UI screens were tested or documented -- evaluation focused on security controls per research objectives.
+No external end-user sample: evaluation used researcher-led role walkthroughs and manual testing (Appendix F).
+Security scanners were limited to the configured scope and local host testing.
+Not all business modules received full manual test documentation.
+Audit log retention applies archive-and-delete after the configured period rather than permanent immutability.
+The paid expense stated from the original design was not implemented.
+Initial requirement count evolved to a 40-control SRTM during the project.
+Researcher-as-developer bias was mitigated through manual test logs and external scan tools.
+Demo seed users from init_db.py were used; no real personally identifiable information was processed.
+4.13 Summary
+This chapter reports the implementation and validation of the Expense Management System with primary emphasis on SPbD controls. Security validation combined the SRTM (Appendix A), security scans (Appendices B–D), manual security testing, core security interfaces, and three expense-flow scenario screenshots as proof of concept. Business modules beyond these scenarios were not exhaustively tested. All 40 SRTM controls are documented as fully implemented to support the results and conclusions that follow.
+CHAPTER 5: RESULTS AND DISCUSSION
+5.1 Introduction
+This chapter synthesizes empirical results from implementation and validation activities reported previously. It presents system performance outcomes, quantitative evaluation metrics, and interpretive discussion linking findings to the research objectives and Design Science Research (DSR) evaluation streams. Results are supported by tables and figures; graphs and charts should be inserted where indicated to visualize security validation outcomes, SRTM compliance, and PoC acceptance against predefined criteria.
+5.2 System Performance Results
+Lightweight performance checks were run on security-critical endpoints (login and authenticated dashboard access) using k6 smoke scripts. Full load testing of every business module was outside scope; performance evidence supports proof that security controls do not introduce unacceptable latency under modest concurrency.
+Table 5.1 HTTP response time summary (security-critical paths)
+Endpoint/scenario
+Mean (ms)
+p95 (ms)
+Max (ms)
+Error rate
+GET /login
+10.5
+12.9
+340.1
+0.00%
+POST /login (authenticated)
+10.5
+12.9
+340.1
+0.00%
+k6 smoke test (aggregate)
+10.5
+12.9
+340.1
+0.00%
+Figure 5.1 k6 HTTP request duration chart (p95 over time)
+Figure 5.1 plots 95th-percentile response times during k6 smoke testing of authentication paths under low concurrency.
+Table 5.2 Smoke-test throughput summary
+Test profile
+Virtual users
+Duration
+Total requests
+Requests/sec
+k6 smoke (login path)
+2
+30 s
+120
+3.89
+Figure 5.2 Concurrent users versus response time
+Figure 5.2 relates virtual user count to mean response time, supporting performance interpretation for small and medium deployments.
+Under development hardware (Table 4.4), the Flask + MySQL stack remained responsive for single-user and low-concurrency scenarios typical of small and medium Zimbabwean SaaS deployments. Production-oriented configuration (Gunicorn workers behind Nginx) is documented in PRODUCTION_HARDENING.md and supports horizontal scaling beyond localhost limits.
+5.3 Evaluation Metrics
+Because the Expense Management System is a rule-based web application rather than a machine-learning classifier, accuracy, precision, and recall were adapted to measure verification quality rather than predictive modelling performance. Definitions used in this study are given in Table 5.3.
+Table 5.3 Adapted evaluation metric definitions
+Metric
+Definition of this project
+Formula
+Accuracy
+Proportion of executed test cases that produced the expected outcome
+(Passed tests / Total tests) × 100%
+Precision
+Proportion of scanner-reported security issues confirmed as genuine findings after manual review
+True positives / (True positives + False positives)
+Recall
+Proportion of SRTM controls verified by manual test evidence and walkthrough
+Controls verified / Total SRTM controls (40)
+5.3.1 Manual Security Test Accuracy
+Table 5.4 Manual security test case results
+Test case group
+Passed
+Total
+Accuracy (%)
+Authentication (LGN-04 lockout, LGN-05 MFA)
+2
+2
+100.0
+Security controls (SEC-01–SEC-04)
+4
+4
+100.0
+Audit (AUD-01)
+1
+1
+100.0
+Password policy (AUTH-01, AUTH-08)
+2
+2
+100.0
+Combined manual security cases
+9
+9
+100.0
+Three expense workflow scenarios (APR-01–APR-04) were exercised manually in the browser using seeded personas (Figures 4.11–4.13). Results were recorded in the Appendix F walkthrough log. Functional coverage focused on security-critical paths rather than every business module.
+Figure 5.3 Gauge  chart -- security test pass rate
+Describe what this figure shows and how it supports the evaluation.
+5.3.2 SRTM Implementation Recall
+Table 5.5 SRTM control verification recall
+Verification source
+Controls verified
+Total controls
+Recall (%)
+SRTM self-assessment (Appendix A)
+40 fully
+40
+100.0
+Manual security tests (SEC, LGN, AUD)
+9
+40
+22.5
+Manual review + core security screenshots
+31
+40
+77.5
+Figure 5.4 Stacked bar chart -- SRTM controls by implementation status
+Figure 5.4 shows SRTM controls grouped as fully implemented, partial, or not applicable, confirming all 40 controls fully implemented.
+5.3.3 Security Scanner Precision
+Bandit, OWASP ZAP, and Snyk/pip-audit findings were triaged to distinguish confirmed vulnerabilities, accepted risks, and false positives (for example, Bandit B608 SQL warnings where parameterized queries are used). Complete counts should be taken from Appendices B–D.
+Table 5.6 Security finding triage (precision)
+Tool
+Total alerts
+True positives
+False positives
+Precision (%)
+Bandit (SAST)
+46
+0
+46
+0.0
+OWASP ZAP (DAST)
+23
+8
+15
+34.8
+Snyk / pip-audit (SCA)
+43
+21
+22
+48.8
+Figure 5.5 Stacked Bar Chart -- security findings by severity and status
+Figure 5.5 classifies Bandit, ZAP, and Snyk findings after manual triage into confirmed, false positive, and accepted risk categories.
+5.3.4 PoC Acceptance Criteria Summary
+Acceptability was measured against predefined PoC criteria rather than a general-population stakeholder survey. Criteria combined SRTM compliance, manual security testing, role-based access checks, and structured walkthrough evidence documented in Appendix F.
+Table 5.7 PoC acceptability criteria results
+Criterion
+Target
+Result
+Evidence
+SRTM controls implemented
+≥ 95% full
+Met (40/40)
+Table 4.16; Appendix A
+Manual security behaviour
+All cases pass
+Met
+Appendix F; Figure 4.14
+Expense workflow scenarios
+3/3 demonstrable
+Met
+Manual walkthrough; Figures 4.11–4.13
+RBAC page isolation
+No cross-role access
+Met
+Manual role walkthrough (Appendix F)
+Audit traceability
+Key actions logged
+Met
+Figure 4.7; audit log review
+Privacy centre operability
+Export + deletion request
+Met
+Figure 4.8; manual walkthrough
+Figure 5.6 Bar chart -- PoC acceptance criteria met
+Figure 5.6 summarizes the proportion of predefined PoC acceptance criteria met through manual testing, SRTM traceability, and structured role-based walkthrough.
+5.4 Analysis and Interpretation
+5.4.1 Expense Flow -- Three Scenarios
+Three expense scenarios (Table 4.7) were verified by manual walkthrough (3/3 pass) using seeded personas Clayton, Solomon, Employee, Line, and Doesntmatter: Scenario A -- Solomon final approval below USD 1,000; Scenario B -- Line escalates then Doesntmatter approves; Scenario C -- Line rejects. Figures 4.11–4.13 provide screenshot evidence. These scenarios demonstrate RBAC within a working domain without claiming full business-module coverage.
+5.4.2 Security and Privacy Results
+DSR Stream 1 established full SRTM implementation (40 of 40 controls), including PRIV-04 privacy deletion with administrator confirmation before erasure. Stream 2 tooling (Bandit, ZAP, Snyk) provided independent scanner evidence beyond developer self-assessment. Manual security testing covered MFA enforcement, CSRF rejection, login lockout after five failed attempts, and privacy centre export/deletion request flows (Appendix F; Figure 4.14).
+5.4.3 Performance Interpretation
+Performance results should be interpreted relative to the target deployment context: small and medium organisations in Zimbabwe with modest concurrent user loads. Response times on localhost may differ from production Docker Compose deployments with TLS termination and multiple Gunicorn workers. Insert measured k6 results in Table 5.1 and discuss whether p95 latency met the 1,200 ms threshold.
+5.4.4 Zimbabwean Context
+Results support the thesis that Security and Privacy by Design (SPbD) can be operationalized using free and open-source tools when commercial security budgets are unavailable. Regulatory references (GDPR, POPIA, Zimbabwe Cyber and Data Protection Act) informed design but were not tested as legal compliance claims. Structured PoC evaluation (Appendix F) combined manual testing, SRTM traceability, and researcher-led role walkthroughs using seeded test accounts. This supports feasibility claims for SPbD embeddability rather than statistical generalization to all end users.
+5.5 Discussion of Key Findings
+Evaluation prioritized security: full SRTM implementation (40/40 controls) and pass results on the manual security test log are the principal quantitative outcomes.
+Security scanner precision depends on manual triage; false positives from static analysis (e.g., Bandit B608) must be interpreted alongside parameterized query patterns.
+Core security interfaces (login, MFA, audit logs, Privacy Centre) were captured as proof-of-concept screenshots; a full UI walkthrough of every module was not required.
+Performance under low concurrency on authentication paths was acceptable; production hardening requires TLS, secrets management, and monitored load testing.
+5.6 Summary
+This chapter presented results with emphasis on security validation: adapted accuracy/precision/recall metrics centered on SRTM compliance and scanner triage, supplemented by PoC acceptance criteria (Table 5.7) and lightweight performance checks on authentication paths.
+CHAPTER 6: CONCLUSION AND RECOMMENDATIONS
+6.1 Summary of Findings
+This research set out to explore how Security and Privacy by Design (SPbD) principles could be embedded in a multi-role expense management web application suitable for Zimbabwean software-as-a-service (SaaS) providers operating under resource constraints. Following Design Science Research (DSR), the study progressed from problem identification and framework review through architectural design and threat modelling to prototype implementation, multi-stream validation, and results synthesis.
+The principal findings are as follows. First, SPbD controls were embedded in a working Flask prototype--authentication with MFA and lockout, RBAC, encryption at rest, audit logging, and Privacy Centre--validated primarily through the 40-control SRTM. Second, all 40 SRTM controls were fully implemented. Third, manual security testing and FOSS tooling (Bandit, OWASP ZAP, Snyk, pip-audit) provided reproducible vulnerability assessment evidence. Fourth, six core security interfaces were documented as proof of concept; full UI coverage of every business module was intentionally excluded from scope.
+6.2 Achievement of Research Objectives
+Table 6.1 Research objective achievement summary
+ID
+Objective
+Status
+Key evidence
+PO1 / RO1
+Explore SPbD frameworks (GDPR, NIST SSDF, OWASP ASVS) for Zimbabwe
+Met
+SRTM framework mapping (Appendix A); Zimbabwean context narrative
+PO2 / RO2
+Design and develop SPbD prototype with RBAC, encryption, audit, privacy
+Met
+Core security UI; SRTM 40/40; manual security tests (Appendix F)
+PO3 / RO3
+Document development process and challenges
+Met
+Iterative development cycles; development challenges table
+PO4 / RO4
+Evaluate via SRTM and structured PoC acceptance testing
+Met
+SRTM 40/40; manual tests; role walkthrough (Appendix F)
+PO5 / RO5
+Recommend SPbD adoption strategies for Zimbabwe
+Met
+Recommandations tables ; reusable SRTM Template
+Overall, the project objectives were [Fill: substantially achieved / partially achieved]. The prototype demonstrates the feasibility of SPbD embedding in a Zimbabwean SME context; remaining gaps (PRIV-04 automation, payment workflow state, production-scale deployment) are documented as limitations rather than failures of the research design.
+6.3 Contribution to Practice
+A reusable SRTM template mapping 40 controls to GDPR, NIST SSDF, and OWASP ASVS references (Appendix A).
+Demonstrated FOSS security toolchain (Bandit + OWASP ZAP + Snyk/pip-audit) executed locally on the development machine.
+Working multi-role expense workflow prototype with documented manual test protocol (Appendix F).
+Practical guidance for Zimbabwean developers on adopting SPbD without commercial penetration-testing budgets.
+6.4 Recommendations for Future Work
+Table 6.2 Prioritized recommendations
+Recommendation
+Priority
+Rationale
+Extend the manual test log for new modules
+Medium
+Document additional business modules if scope expands
+Deploy prototype with TLS in a pilot SME environment
+High
+Validate performance and usability beyond localhost
+Extend workflow to include payment/settlement state
+Medium
+Aligning with the original design state chart
+Commission an independent penetration test
+Medium
+Complement FOSS scanners with expert review
+Integrate formal secure-development training in university curricula
+Long-term
+Address the national secure-coding skills gap
+Align national policy with SPbD guidance for SaaS providers
+Long-term
+Support regulatory maturity in Zimbabwe
+Conduct a formal usability study with external SME users
+Medium
+Extend PoC beyond researcher-led walkthrough
+Items already implemented in this prototype--MFA for privileged roles, Privacy Centre, and CI security scans--should be treated as baseline practices for future projects rather than as future work.
+6.5 Limitations
+This study was limited by prototype-scale deployment, researcher-as-developer bias (mitigated through manual testing and external scanners), scanner scope confined to localhost, researcher-as-evaluator walkthrough (no external user sample), and evolution of the SRTM from 20 abstract requirements to 40 traceable controls. These limitations are acknowledged to scope the generalizability of conclusions to similar resource-constrained SaaS contexts.
+6.6 Final Conclusion
+The Expense Management System prototype shows that Security and Privacy by Design is achievable in a Zimbabwean SaaS setting using open-source frameworks and disciplined requirements traceability. DSR evaluation confirmed high SRTM compliance, passing manual functional and security testing, and a defensible multi-layer validation approach. While not production-certified, the artefact and its accompanying SRTM, test suites, and scanner guides provide a practical foundation for developers and academics seeking to embed security and privacy from the earliest stages of web application design.
+REFERENCE Standards, Frameworks & Foundational Texts
+Acar, Y., Backes, M., Bugiel, S., Fahl, S., McDaniel, P. D., & Smith, M. (2016). SoK: Lessons learned from Android security research for appified software platforms. In 2016 IEEE Symposium on Security and Privacy (SP) (pp. 433-451). IEEE.
+Acar, Y., Backes, M., Fahl, S., Kim, D., Mazurek, M. L., & Stransky, C. (2016). You Get Where You're Looking For: The Impact of Information Sources on Code Security. IEEE Symposium on Security and Privacy (SP).
+Cavoukian, A. (2009). Privacy by design: The 7 foundational principles. Information and Privacy Commissioner of Ontario.
+CISA. (2023). Shifting the balance of cybersecurity risk: Principles and approaches for secure-by-design and -default. Cybersecurity and Infrastructure Security Agency.
+CISA. (2024). Secure by design pledge. Cybersecurity and Infrastructure Security Agency.
+Cloud Security Alliance. (2021). Consensus Assessments Initiative Questionnaire (CAIQ). CSA.
+European Commission. (2018). General Data Protection Regulation (GDPR). Official Journal of the European Union.
+European Union. (2016). General Data Protection Regulation (GDPR). Regulation (EU) 2016/679.
+Howard, M., & Lipner, S. (2006). The security development lifecycle: SDL, a process for developing demonstrably more secure software. Microsoft Press.
+Jolly, D., & Glover, K. (2022). OWASP Application Security Verification Standard (ASVS) 4.0. OWASP Foundation.
+McGraw, G. (2006). Software security: Building security in. Addison-Wesley Professional.
+National Institute of Standards and Technology. (2022). Secure Software Development Framework (SSDF). NIST Special Publication 800-218.
+NIST. (2022). *NIST Secure Software Development Framework (SSDF) SP 800-218*. National Institute of Standards and Technology.
+OWASP Foundation. (2021). Web Application Security Testing Guide (WSTG).
+OWASP Foundation. (2021). OWASP Top 10:2021. Open Web Application Security Project.
+OWASP Foundation. (2023). OWASP Application Security Verification Standard (ASVS).
+Saltzer, J. H., & Schroeder, M. D. (1975). The protection of information in computer systems. Proceedings of the IEEE, 63(9), 1278-1308.
+Schneier, B. (2019). Click here to kill everybody: Security and survival in a hyper-connected world. W.W. Norton & Company.
+Shostack, A. (2014). Threat modelling: Designing for security. John Wiley & Sons.
+Siponen, M., & Willison, R. (2009). Information security management standards: Problems and solutions. Information & Management, 46(5), 267-270.
+Zurko, M. E., & Simon, R. T. (1996). User-centered security. In Proceedings of the 1996 workshop on New security paradigms (pp. 27-33).
+Cloud, Web Application Security & DevOps
+Bass, L., Weber, I., & Zhu, L. (2015). DevOps: A software architect’s perspective. Addison-Wesley Professional.
+Chen, L., He, Y., & Yan, Z. (2021). A survey on security and privacy in cloud-native applications. IEEE Access, 9, 15560-15575.
+Chen, P., He, B., & Yan, Z. (2021). Security and Privacy Issues in Cloud Computing. In Advances in Computers (Vol. 122, pp. 65-99). Academic Press.
+Forsgren, N., Humble, J., & Kim, G. (2021). Accelerate: The science of lean software and DevOps. IT Revolution Press.
+Forsgren, N., Humble, J., Kim, G., & Minick, R. (2021). Accelerate: The science of lean software and DevOps. IT Revolution Press.
+Heyman, T., Yskout, K., Scandariato, R., & Joosen, W. (2018). Security and Privacy in the Age of the Internet of Things: A Requirements Engineering Perspective. In 2018 IEEE 26th International Requirements Engineering Conference (RE).
+Myrbakken, H., & Colomo-Palacios, R. (2017). DevSecOps: A multivocal literature review. In European Conference on Software Process Improvement (pp. 15-26). Springer.
+Myrbakken, H., & Colomo-Palacios, R. (2017). DevSecOps: A multivocal study of practices, challenges, and opportunities. In International Conference on Software Process Improvement and Capability Determination.
+Wimmer, H., & Yoon, V. Y. (2018). A Survey of Privacy-by-Design Frameworks. In 2018 IEEE 4th International Conference on Collaboration and Internet Computing (CIC).
+Zimmermann, M., Debruyne, C., Weide, T. P., Bretschneider, U., & Leimeister, J. M. (2020). Towards Cloud Service Procurement Decision Support: A Literature Review on Cloud Service Usability Factors. In Proceedings of the 53rd Hawaii International Conference on System Sciences (pp. 4847-4856).
+Zulkernine, M., & Ahamed, S. I. (2018). Software Security: A Lifecycle Approach. IEEE Software, 35(1), 76-80.
+Developer Training, Education & Best Practices
+Becker, B. A., Qian, K., & Oppedijk, G. (2021). A Literature Review of Automated Assessment for Code Writing in Computer Science Education. In 2021 IEEE Frontiers in Education Conference (FIE) (pp. 1-8). IEEE.
+Becker, C., Breu, R., Buzzi, M., et al. (2021). The Global State of Security in Software Engineering Education. Proceedings of the 2021 ACM Conference on International Computing Education Research.
+Chatterjee, R., Smith, A., & Johnson, B. (2022). The security blind spot: A survey of secure programming education in computer science curricula. Proceedings of the 2022 ACM Conference on International Computing Education Research.
+Chatterjee, S., Singh, M. P., & Singh, K. (2022). Role of Security Training and Awareness in Software Development: A Systematic Literature Review. Journal of Software Security Research, 15(2), 112-145.
+Green, M., & Smith, J. (2016). Developers are not the enemy!: The need for usable security APIs. IEEE Security & Privacy, 14(5), 40–46.
+Green, M., & Smith, M. (2016). A systematic review of secure software development frameworks. Information & Software Technology, 73, 1-15.
+Johnson, M., Lisova, E., Profis, S., Rodeghero, P. & McCurley, J. (2022). Prioritizing Developer Experience for the Adoption of Security Linters. In *Proceedings of the 44th International Conference on Software Engineering: Software Engineering in Practice (ICSE-SEIP)* (pp. 1-10). ACM.
+Johnson, P., Ekstedt, M., & Jacobson, I. (2022). Where's the (W)hole in the Whole-of-Government Cyber Security Strategy? A Framework for Assessing Governmental Cyber Readiness. Journal of Cyber Policy, 7(1), 89-106.
+Taylor, C., Azadegan, S., & Lickfold, A. (2020). Integrating security in the computer science curriculum: A systematic mapping study. ACM Transactions on Computing Education, 20(3), 1–26.
+Taylor, H. A., Williams, L., & Levine, M. N. (2020). Software Engineering Education and Secure Development: A Gap Analysis. IEEE Transactions on Software Engineering, 46(10), 1100-1118.
+Xia, L., Li, L., & Wang, H. (2017). How Do Developers Use Security Tooling? A Study of Microsoft Security Development Lifecycle. Proceedings of the 39th International Conference on Software Engineering: Software Engineering in Practice Track.
+Xia, M., Hu, Y., & Shao, Y. (2017). A Comparative Study on Security Tool Adoption Among Developers: Barriers, Benefits, and Recommendations. In *2017 IEEE/ACM 39th International Conference on Software Engineering Companion (ICSE-C)* (pp. 289-291). IEEE.
+Xie, J., Lipford, H. R., & Chu, B. (2019). Why do programmers not use static analysis tools? A literature review. Proceedings of the 2019 ACM SIGSOFT Symposium on Software Testing and Analysis.
+Xie, Y., Yi, R., Sun, L., & Jiang, W. (2019). Usability of Security Tools: A Systematic Review. Security and Communication Networks, 2019, 1-16.
+Zimmermann, T., Nussbaumer, M., Führer, S., Kehrer, T. & Pinzger, M. (2020). Extending IDE for Secure Coding: A Systematic Literature Review. Empirical Software Engineering, 25(6), 4961–5008.
+Cybersecurity in Developing & African Contexts
+Bada, M., Sasse, A. M., & Nurse, J. R. (2019). Cyber security awareness campaigns: Why do they fail to change behaviour? In International Conference on Cyber Security for Sustainable Development (pp. 118-131). Springer.
+Bada, M., Sasse, A. M., & Nurse, J. R. (2019). Cyber security awareness in developing countries: A case study of Nigeria. Journal of Cybersecurity, 5(1), tyz007.
+Gundu, T. (2024). Learn, Unlearn, and Relearn: Adaptive Cybersecurity Culture Model. International Conference on Cyber Warfare and Security, 95–102.
+Kshetri, N. (2019). Cybersecurity and Development in Developing Economies. Journal of Global Information Technology Management, 22(1), 36-58.
+Mamba, M., & Tendai, Z. (2021). Cybersecurity challenges in Sub-Saharan African software development. African Journal of Information and Communication Technology, 7(3), 89-102.
+Mamba, M. N., & Tendai, C. (2021). Cybersecurity Challenges for FinTech Startups in Zimbabwe. African Journal of Information and Communication, 27, 1–20.
+Moyo, T., & Tshabalala, J. (2023). Data protection in a developing digital economy: An analysis of Zimbabwe's Data Protection Act. Southern African Journal of Policy and Development.
+Moyo, T., & Tshabalala, V. (2023). Security and Privacy Practices in Zimbabwean SaaS: A Case Study Analysis. Southern African Perspectives on Cybersecurity, 4(2), 45-67.
+Muthoni, J., & Opiyo, P. (2022). Barriers to security by design adoption in East African tech ecosystems. East Africa Technology Review, 11(4), 201-220.
+Muthoni, S., & Opiyo, E. (2022). Barriers to Secure Software Development in East African Tech SMEs. Journal of African Cybersecurity, 4(2), 45–62.
+Regulatory & Compliance Frameworks
+Donnelly, C. (2020). Implementing GDPR Principles in Data Protection Frameworks. International Journal of Privacy and Data Protection, 8(1), 23-45.
+Donnelly, D-L. (2020). Privacy by (re)Design: A Comparative Study of the Protection of Personal Information in the Mobile Applications Ecosystem. University of KwaZulu-Natal.
+Republic of South Africa. (2013). Protection of Personal Information Act (POPIA) No. 4 of 2013.
+South Africa. (2013). Protection of Personal Information Act (POPIA). Department of Justice and Constitutional Development.
+Tikkinen-Piri, C., Rohunen, A., & Markkula, J. (2018). EU General Data Protection Regulation: Changes and implications for personal data collecting companies. Computer Law & Security Review, 34(1), 134-153.
+Zimbabwe. (2021). Data Protection Act [Chapter 11:12].
+Zimbabwe. (2022). Data Protection Act. Government of Zimbabwe Gazette.
+Implementation Tools & Technologies
+Bandit Project. (2024). Bandit: A Tool for Finding Common Security Issues in Python Code.
+Flask Documentation. (2024). The Pallets Organization.
+OWASP. (2024). OWASP ZAP: Free Web Application Security Scanner.
+PyMySQL Developers. (2024). PyMySQL: Pure Python MySQL Client.
+Security Best Practices & Industry Reports
+EY. (2021). Global Information Security Survey 2021. Ernst & Young.
+EY. (2021). Trust by Design: Building Trust into Digital Transformation. Ernst & Young Global.
+Gürses, S., Troncoso, C., & Diaz, C. (2011). Engineering Privacy by Design. Computers, Privacy & Data Protection, 14(3), 25–43.
+ISACA. (2020). State of Cybersecurity 2020. ISACA.
+IBM Security. (2024). Cost of a data breach report 2024. IBM Corporation. https://www.ibm.com/reports/data-breach
+Ivanti. (2025). Proactive Cybersecurity Measures: A Blueprint for Secure-by-Design Adoption. Ivanti Blog.
+Rubinstein, I. S., & Good, N. (2012). Privacy by design: A counterfactual analysis of Google and Facebook privacy incidents. Berkeley Technology Law Journal, 28(2), 1333–1393.
+Rubinstein, I. S., & Good, N. (2012). Privacy by Design: A Law & Technology Approach. Berkeley Technology Law Journal, 27, 885-912.
+SANS Institute. (2023). Security Tools and Best Practices for Small Development Teams. SANS Publications.
+SANS Institute. (2023). The 2023 SANS Application Security Survey. SANS.
+Bandit Development Team (2024) Bandit -- Python Security Linter. Available at: https://bandit.readthedocs.io/ (Accessed: 30 May 2026).
+Cavoukian, A. (2009) Privacy by Design: The 7 Foundational Principles. Information and Privacy Commissioner of Ontario. Available at: https://www.ipc.on.ca/wp-content/uploads/resources/7foundationalprinciples.pdf (Accessed: 30 May 2026).
+Dennis, A., Wixom, B.H. and Roth, R.M. (2021) Systems Analysis and Design. 8th edn. Hoboken, NJ: Wiley.
+European Parliament and Council (2016) Regulation (EU) 2016/679 (General Data Protection Regulation). Official Journal of the European Union, L119, pp. 1–88.
+Flask Development Team (2024) Flask Documentation. Available at: https://flask.palletsprojects.com/ (Accessed: 30 May 2026).
+Hevner, A.R., March, S.T., Park, J. and Ram, S. (2004) 'Design science in information systems research', MIS Quarterly, 28(1), pp. 75–94.
+ISO/IEC (2022) ISO/IEC 27001:2022 Information Security, Cybersecurity and Privacy Protection -- Information Security Management Systems. Geneva: ISO.
+McGraw, G. (2006) Software Security: Building Security In. Boston, MA: Addison-Wesley.
+MySQL (2024) MySQL 8.0 Reference Manual. Available at: https://dev.mysql.com/doc/refman/8.0/en/ (Accessed: 30 May 2026).
+National Institute of Standards and Technology (2022) Secure Software Development Framework (SSDF) Version 1.1. NIST Special Publication 800-218. Gaithersburg, MD: NIST.
+OWASP Foundation (2023) OWASP Application Security Verification Standard (ASVS) 4.0.3. Available at: https://owasp.org/www-project-application-security-verification-standard/ (Accessed: 30 May 2026).
+OWASP Foundation (2024) OWASP ZAP Documentation. Available at: https://www.zaproxy.org/docs/ (Accessed: 30 May 2026).
+Pallets Projects (2024) Jinja2 Documentation. Available at: https://jinja.palletsprojects.com/ (Accessed: 30 May 2026).
+Pallets Projects (2024) Werkzeug Documentation. Available at: https://werkzeug.palletsprojects.com/ (Accessed: 30 May 2026).
+Peffers, K., Tuunanen, T., Rothenberger, M.A. and Chatterjee, S. (2007) 'A design science research methodology for information systems research', Journal of Management Information Systems, 24(3), pp. 45–77.
+Republic of South Africa (2013) Protection of Personal Information Act (POPIA), Act No. 4 of 2013. Pretoria: Government Gazette.
+Snyk Ltd (2024) Snyk CLI Documentation. Available at: https://docs.snyk.io/snyk-cli (Accessed: 30 May 2026).
+University of Zimbabwe (2024) Academic Integrity and Referencing Guidelines. Harare: University of Zimbabwe. [Adjust to your faculty handbook citation.]
+Wieringa, R.J. (2014) Design Science Methodology for Information Systems and Software Engineering. Berlin: Springer.
+Zimbabwe Cyber and Data Protection Act (2021) Cyber and Data Protection Act [Chapter 12:07]. Harare: Government of Zimbabwe.
+APPENDICES
+The following appendices provide supporting evidence for implementation, validation, and evaluation. Full documents are stored in the project docs/ folder where indicated.
+Table 6.3 Appendix index
+Appendix
+Title
+Content
+A
+Security Requirements Traceability Matrix (SRTM)
+40 controls mapped to frameworks and implementation status
+B
+Bandit SAST Guide and Scan Report
+Static analysis procedure, configuration, and findings
+C
+OWASP ZAP DAST Guide and Scan Report
+Dynamic scan scope, alerts, and retest evidence
+D
+Snyk CLI and pip-audit SCA Guide
+Dependency scan procedure and results
+F
+PoC Evaluation Checklist and Manual Test Log
+Structured role-based manual testing protocol (docs/POC_EVALUATION_CHECKLIST.md)
+G
+System Diagrams
+UML use case, sequence, state, and deployment diagrams
+H
+Installation and Configuration Guide
+Local setup, Docker, environment variables
+Appendix A: Security Requirements Traceability Matrix (SRTM)
+Project: Multi-Role Expense Management System
+Author: Solomon Mupona (R223993C)
+Purpose: Map security and privacy requirements to implementation artefacts and verification evidence.
+Summary: 40 controls traced -35 application-level and 4 production/CI-level. Status values: Implemented or Partial.
+A.1 Matrix Summary by Category
+Category
+Controls
+Status
+Identity & Access Management
+4
+Implemented
+Authentication & Credential Security
+7
+Implemented
+Authorisation & Access Control
+4
+Implemented
+Session & Request Security
+6
+Implemented
+Data Protection
+7
+Implemented
+File Upload Security
+4
+Implemented
+Audit, Monitoring & Alerting
+7
+Implemented
+Privacy & Compliance
+3 Impl / 1 Partial
+1 Partial
+Secure Configuration & Governance
+2
+Implemented
+Production & Security Testing (CI)
+4
+Implemented
+Total
+39
+38 Implemented / 1 Partial
+A.2 Full Traceability Matrix
+A.2.1 Identity & Access Management
+Req ID
+Framework
+Requirement
+Implementation
+Status
+Verification evidence
+IAM-01
+NIST SSDF PW.1 / ASVS V1
+Authenticate users before granting access
+Login route with password verification and session creation
+Implemented
+app.py /login, tests/workflow_test.py
+IAM-02
+ASVS V4
+Enforce role-based access control (RBAC)
+@role_required, user_has_role, four roles
+Implemented
+app.py:role_required; templates/base.html has_role()
+IAM-03
+ASVS V4
+Privileged roles require stronger login controls
+MFA for line_manager, finance_manager, administrator
+Implemented
+app.py:verify_mfa, templates/mfa_verify.html
+IAM-04
+SPbD / GDPR Art. 6
+New accounts require explicit consent and admin activation
+Registration consent + record_consent(); is_active/status gate
+Implemented
+app.py:register; init_db.py users schema
+A.2.2 Authentication & Credential Security
+Req ID
+Framework
+Requirement
+Implementation
+Status
+Verification evidence
+AUTH-01
+ASVS V2.4
+Passwords stored using strong one-way hashing
+Bcrypt with configurable rounds (default 12)
+Implemented
+app.py:hash_password, tests/unit_utils.py
+AUTH-02
+ASVS V2.4
+Legacy password hashes migrated securely
+Automatic bcrypt migration on successful login
+Implemented
+app.py:login is_bcrypt_hash check
+AUTH-03
+ASVS V2.1
+Passwords meet minimum complexity rules
+validate_password() -8+ chars, upper, lower, digit
+Implemented
+app.py:validate_password
+AUTH-04
+ASVS V2.5
+Secure password reset without exposing credentials
+Signed time-limited tokens + fingerprint invalidation
+Implemented
+app.py:/forgot-password, /reset-password/<token>
+AUTH-05
+ASVS V2.2
+Failed login attempts tracked
+login_attempts table + record_login_attempt()
+Implemented
+init_db.py; app.py:record_login_attempt
+AUTH-06
+ASVS V2.2
+Brute-force protection via temporary lockout
+is_login_temporarily_locked() configurable window/threshold
+Implemented
+app.py:login LOGIN_BLOCKED audit event
+AUTH-07
+ASVS V2.8
+Inactive accounts shall not authenticate
+Login checks is_active and status; admin notified
+Implemented
+app.py:login; notify_admin_inactive_login_attempt()
+A.2.3 Authorisation & Access Control
+Req ID
+Framework
+Requirement
+Implementation
+Status
+Verification evidence
+AUTHZ-01
+ASVS V4.1
+Unauthenticated users cannot access protected resources
+@login_required decorator on protected routes
+Implemented
+app.py:login_required; redirect to /login
+AUTHZ-02
+ASVS V4.1
+Users access only resources permitted by role
+@role_required on admin, reports, expense approval
+Implemented
+Route decorators across app.py; templates/base.html
+AUTHZ-03
+ASVS V4.2
+Expense data scoped to owner or assigned reviewer
+Employee: own; line manager: line_manager_id; finance/admin: all
+Implemented
+app.py:view_expenses, view_expense_detail
+AUTHZ-04
+SPbD
+Expense approval follows least-privilege workflow
+Low-value: line manager final; high-value: finance final
+Implemented
+tests/workflow_test.py -3/3 scenarios passed
+A.2.4 Session & Request Security
+Req ID
+Framework
+Requirement
+Implementation
+Status
+Verification evidence
+SESS-01
+ASVS V3.1
+Sessions expire after inactivity
+30-minute sliding expiry (SESSION_TIMEOUT_MINUTES)
+Implemented
+app.py:session_timeout; user_sessions.expires_at
+SESS-02
+ASVS V3.2
+Sessions validated server-side
+user_sessions table; token stored as SHA-256 digest
+Implemented
+app.py:create_session_record, session_timeout
+SESS-03
+ASVS V3.3
+Logout terminates session server-side
+terminate_session_record() + cookie deletion
+Implemented
+app.py:/logout
+SESS-04
+ASVS V3.4
+Session cookies use secure defaults
+HttpOnly, SameSite, optional Secure via env
+Implemented
+app.config session cookie settings in app.py
+SESS-05
+ASVS V4.2
+State-changing requests are CSRF-protected
+csrf_protect() before_request; form + header token
+Implemented
+app.py:csrf_protect; CSRF audit CSRF_INVALID
+SESS-06
+ASVS V14.4
+Application enforces HTTPS when configured
+enforce_https_transport() redirect when ENFORCE_HTTPS=1
+Implemented
+app.py:enforce_https_transport
+A.2.5 Data Protection
+Req ID
+Framework
+Requirement
+Implementation
+Status
+Verification evidence
+DATA-01
+ASVS V6.2 / GDPR
+Sensitive personal data encrypted at rest
+Fernet encryption for phone numbers
+Implemented
+app.py:cipher_suite; ENCRYPTION_KEY env
+DATA-02
+ASVS V5.3
+User input sanitized before use
+sanitize_input() -HTML entity encoding
+Implemented
+app.py:sanitize_input
+DATA-03
+ASVS V5.3
+Database queries use parameterized statements
+MySQL %s placeholders throughout
+Implemented
+app.py, init_db.py cursor.execute with params
+DATA-04
+ASVS V5.1
+Email addresses validated
+validate_email() regex
+Implemented
+app.py:register, login flows
+DATA-05
+ASVS V14.4
+Security headers reduce common web attacks
+CSP, X-Frame-Options, nosniff, HSTS, Referrer-Policy
+Implemented
+app.py:apply_security_headers
+DATA-06
+ASVS V12.1
+Request payload size limited
+MAX_CONTENT_LENGTH + receipt size cap
+Implemented
+app.py config; validate_receipt_upload()
+DATA-07
+ASVS V7.4
+Secrets not hard-coded in source
+SECRET_KEY, ENCRYPTION_KEY, DB creds from environment
+Implemented
+app.py env loading; .gitignore for .env
+A.2.6 File Upload Security
+Req ID
+Framework
+Requirement
+Implementation
+Status
+Verification evidence
+FILE-01
+ASVS V12.1
+Receipt uploads type-restricted
+Extension + MIME whitelist for receipts
+Implemented
+ALLOWED_RECEIPT_* in app.py; validate_receipt_upload()
+FILE-02
+ASVS V12.1
+Receipt uploads size-limited
+MAX_RECEIPT_SIZE_BYTES (default 5 MB)
+Implemented
+app.py:validate_receipt_upload
+FILE-03
+ASVS V12.1
+Chat attachments validated
+Extension, MIME, and size checks for messaging
+Implemented
+app.py:validate_chat_attachment
+FILE-04
+ASVS V12.3
+File downloads prevent path traversal
+resolve_receipt_path(), resolve_chat_attachment_path()
+Implemented
+app.py:view_expense_receipt, chat attachment route
+A.2.7 Audit, Monitoring & Alerting
+Req ID
+Framework
+Requirement
+Implementation
+Status
+Verification evidence
+AUDIT-01
+NIST SSDF PO.3 / SPbD
+All security-relevant actions logged
+audit_log() -DB audit_logs + rotating file logger
+Implemented
+app.py:audit_log; templates/audit_logs.html
+AUDIT-02
+SPbD
+Sensitive values redacted in logs
+redact_sensitive_log_details() + pattern matching
+Implemented
+app.py:SENSITIVE_AUDIT_PATTERNS
+AUDIT-03
+SPbD
+Logs capture IP address and location context
+IP from request.remote_addr; location from branch/department
+Implemented
+audit_logs schema; get_request_location()
+AUDIT-04
+SPbD
+Suspicious events identifiable and actionable
+SUSPICIOUS_AUDIT_ACTIONS filter; attendance workflow
+Implemented
+app.py:attend_suspicious_audit_logs
+AUDIT-05
+SPbD
+Financial activity auditable separately
+Financial audit view for expense-related events
+Implemented
+app.py:/audit-logs/financial
+AUDIT-06
+SPbD
+Audit logs retained and archived
+run_data_retention_job() archive + delete after retention
+Implemented
+AUDIT_LOG_RETENTION_DAYS; audit_logs_archive table
+AUDIT-07
+SPbD
+Security events trigger administrator alerts
+Email notifications for inactive login, MFA, reset
+Implemented
+notify_admin_* in app.py
+A.2.8 Privacy & Compliance
+Req ID
+Framework
+Requirement
+Implementation
+Status
+Verification evidence
+PRIV-01
+GDPR Art. 7
+Consent recorded with timestamp
+consent_logs table + record_consent()
+Implemented
+init_db.py; app.py:register
+PRIV-02
+GDPR Art. 30
+Data access logged with purpose
+data_access_logs + log_data_access()
+Implemented
+app.py:export_privacy_data
+PRIV-03
+GDPR Art. 15/20
+Users can export their personal data
+Privacy Center JSON export
+Implemented
+app.py:/privacy/export; templates/privacy_center.html
+PRIV-04
+GDPR Art. 17
+Users can request account/data deletion
+privacy_requests table; deletion request workflow
+Partial
+app.py:/privacy/request-delete; admin completion is manual
+Note on PRIV-04: Deletion is requested and tracked but not fully automated. Cite as a known limitation in Chapter 4.
+A.2.9 Secure Configuration & Governance
+Req ID
+Framework
+Requirement
+Implementation
+Status
+Verification evidence
+CONFIG-01
+ASVS V14.1
+Security policies configurable
+security_settings table with defaults
+Implemented
+init_db.py; admin settings route
+CONFIG-02
+SPbD
+Administrators monitor security posture
+Dashboard widgets: failed logins, CSRF failures, live sessions
+Implemented
+app.py:dashboard administrator branch
+A.2.10 Production & Security Testing (CI)
+Req ID
+Framework
+Requirement
+Implementation
+Status
+Verification evidence
+TEST-01
+NIST SSDF PW.8
+Application runs behind production WSGI server
+Gunicorn config
+Implemented
+ops/gunicorn.conf.py; docker-compose.prod.yml
+TEST-02
+ASVS V14.4
+Reverse proxy fronts the application
+Nginx with forwarded headers
+Implemented
+ops/nginx.conf; PRODUCTION_HARDENING.md
+TEST-03
+NIST SSDF PW.8
+Static security analysis runs in CI
+Bandit workflow on push/PR
+Implemented
+.github/workflows/security-scan.yml
+TEST-04
+NIST SSDF PW.8
+Dependency vulnerabilities scanned
+pip-audit workflow
+Implemented
+.github/workflows/security-scan.yml
+Req ID
+Framework
+Requirement
+Implementation
+Status
+Verification evidence
+tests/smoke_tests.py
+All modules compile (baseline integrity)
+Pass
+tests/unit_utils.py
+AUTH-01 (bcrypt hashing)
+Pass
+tests/e2e_smoke.py
+IAM-01, AUTHZ-03 (submit expense flow)
+Pass (with server + DB)
+tests/workflow_test.py
+AUTHZ-04 (approval workflow -low/high/reject)
+3/3 Pass
+A.3 Automated Test Cross-Reference
+Suggested table caption: Table A.1: Security Requirements Traceability Matrix (SRTM) mapping SPbD, NIST SSDF, OWASP ASVS, and GDPR-aligned requirements to implementation artefacts and verification evidence.

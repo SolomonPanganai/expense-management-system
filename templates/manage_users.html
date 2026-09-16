@@ -6,11 +6,27 @@
 <section class="content-header">
     <div>
         <h1><i class="fas fa-users"></i> User Management</h1>
-        <p>Manage employee accounts, role assignments, and account lifecycle controls.</p>
+        <p>Create accounts, assign roles, projects, and line managers.</p>
+    </div>
+    <div class="header-actions">
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createUserModal">
+            <i class="fas fa-user-plus"></i> Create User
+        </button>
     </div>
 </section>
 
 <section class="content-body">
+    {% set active_hub = 'users' %}
+    {% include 'admin_nav.html' %}
+
+    <div class="alert alert-info shadow-sm mb-3">
+        <i class="fas fa-envelope"></i>
+        <strong>Activation &amp; passwords:</strong>
+        When you <strong>Activate</strong> a pending user or use <strong>Reset Password</strong>,
+        a temporary password is emailed to their registered address (not shown here).
+        They must set a new personal password on first sign-in.
+        See <code>docs/ACCOUNT_ACTIVATION.md</code>.
+    </div>
 
     {% if users %}
     {% set ns = namespace(departments=[], branches=[]) %}
@@ -39,7 +55,6 @@
                     <option value="employee">Employee</option>
                     <option value="line_manager">Line Manager</option>
                     <option value="finance_manager">Finance Manager</option>
-                    <option value="audit_officer">Audit Officer</option>
                     <option value="administrator">Administrator</option>
                 </select>
             </div>
@@ -79,6 +94,10 @@
                 </thead>
                 <tbody>
                     {% for user in users %}
+                    {% set role_key = user['role'] or 'employee' %}
+                    {% set requires_assignments = role_key in ['employee', 'line_manager', 'finance_manager'] %}
+                    {% set assigned_projects = user_project_map.get(user['id'], []) %}
+                    {% set missing_assignments = requires_assignments and (not user['department'] or not assigned_projects or not user['line_manager_id']) %}
                     <tr
                         data-search="{{ (user['username'] ~ ' ' ~ (user['surname'] or '') ~ ' ' ~ user['email'] ~ ' ' ~ (user['department'] or '') ~ ' ' ~ (user['branch'] or ''))|lower }}"
                         data-role="{{ role_label(user['role'])|lower|replace(' ', '_') }}"
@@ -101,10 +120,12 @@
                                     <option value="employee" {% if user['role'] == 'employee' %}selected{% endif %}>Employee</option>
                                     <option value="line_manager" {% if user['role'] in ['line_manager', 'manager'] %}selected{% endif %}>Line Manager</option>
                                     <option value="finance_manager" {% if user['role'] == 'finance_manager' %}selected{% endif %}>Finance Manager</option>
-                                    <option value="audit_officer" {% if user['role'] == 'audit_officer' %}selected{% endif %}>Audit Officer</option>
                                     <option value="administrator" {% if user['role'] in ['administrator', 'admin'] %}selected{% endif %}>Administrator</option>
                                 </select>
                             </form>
+                            {% if missing_assignments %}
+                            <span class="badge bg-warning text-dark mt-1">Assignments needed</span>
+                            {% endif %}
                         </td>
                         <td>
                             {{ user['department'] or 'Not Assigned' }}
@@ -127,18 +148,21 @@
                             <small class="text-muted">{{ user['created_at'] }}</small>
                         </td>
                         <td>
+                            <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#assignUserModal{{ user['id'] }}">
+                                <i class="fas fa-briefcase"></i> Assign
+                            </button>
                             <button class="btn btn-sm btn-outline-info" data-bs-toggle="modal" data-bs-target="#viewUserModal{{ user['id'] }}">
                                 <i class="fas fa-eye"></i> View
                             </button>
                             {% if user['id'] != session.get('id') %}
-                            <form method="POST" action="{{ url_for('toggle_user_active', user_id=user['id']) }}" style="display:inline;">
+                            <form method="POST" action="{{ url_for('toggle_user_active', user_id=user['id']) }}" style="display:inline;" onsubmit="return confirm('{% if user['is_active'] %}Deactivate this user?{% else %}Activate this user? A temporary password will be emailed to them; they must set a new password on first sign-in.{% endif %}');">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="btn btn-sm {% if user['is_active'] %}btn-outline-warning{% else %}btn-outline-success{% endif %}">
                                     <i class="fas {% if user['is_active'] %}fa-user-slash{% else %}fa-user-check{% endif %}"></i>
                                     {% if user['is_active'] %}Deactivate{% else %}Activate{% endif %}
                                 </button>
                             </form>
-                            <form method="POST" action="{{ url_for('admin_reset_user_password', user_id=user['id']) }}" style="display:inline;" onsubmit="return confirm('Reset password for this user?');">
+                            <form method="POST" action="{{ url_for('admin_reset_user_password', user_id=user['id']) }}" style="display:inline;" onsubmit="return confirm('Reset password? A new temporary password will be emailed to the user (not shown here). They must change it on first sign-in.');">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="btn btn-sm btn-outline-secondary">
                                     <i class="fas fa-key"></i> Reset Password
@@ -153,37 +177,173 @@
                             {% endif %}
                         </td>
                     </tr>
-
-                    <!-- View User Modal -->
-                    <div class="modal fade" id="viewUserModal{{ user['id'] }}" tabindex="-1">
-                        <div class="modal-dialog">
-                            <div class="modal-content">
-                                <div class="modal-header bg-info text-white">
-                                    <h5 class="modal-title">User Details</h5>
-                                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                                </div>
-                                <div class="modal-body">
-                                    <p><strong>Name:</strong> {{ user['username'] }}</p>
-                                    <p><strong>Surname:</strong> {{ user['surname'] or 'Not Provided' }}</p>
-                                    <p><strong>Email:</strong> {{ user['email'] }}</p>
-                                    <p><strong>Role:</strong> {{ role_label(user['role']) }}</p>
-                                    <p><strong>Department:</strong> {{ user['department'] or 'Not Assigned' }}</p>
-                                    <p><strong>Branch:</strong> {{ user['branch'] or 'Not Assigned' }}</p>
-                                    <p><strong>Phone:</strong> {{ user['phone_number'] or 'Not Provided' }}</p>
-                                    <p><strong>Status:</strong> {{ user['status']|default('active')|title }}</p>
-                                    <p><strong>Created:</strong> {{ user['created_at'] }}</p>
-                                    <p><strong>Last Login:</strong> {{ user['last_login'] or 'Never' }}</p>
-                                </div>
-                                <div class="modal-footer">
-                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
+    </div>
+    <div class="modal-stack">
+        {% for user in users %}
+        {% set role_key = user['role'] or 'employee' %}
+
+        <!-- View User Modal -->
+        <div class="modal fade" id="viewUserModal{{ user['id'] }}" tabindex="-1">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header bg-info text-white">
+                        <h5 class="modal-title">User Details</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        {% set current_project = (projects | selectattr('id', 'equalto', user['project_id']) | list | first) %}
+                        {% set assigned_projects = user_project_map.get(user['id'], []) %}
+                        {% set current_manager = (managers | selectattr('id', 'equalto', user['line_manager_id']) | list | first) %}
+                        <p><strong>Name:</strong> {{ user['username'] }}</p>
+                        <p><strong>Surname:</strong> {{ user['surname'] or 'Not Provided' }}</p>
+                        <p><strong>Email:</strong> {{ user['email'] }}</p>
+                        <p><strong>Role:</strong> {{ role_label(user['role']) }}</p>
+                        <p><strong>Department:</strong> {{ user['department'] or 'Not Assigned' }}</p>
+                        <p><strong>Branch:</strong> {{ user['branch'] or 'Not Assigned' }}</p>
+                        <p><strong>Projects:</strong>
+                            {% if assigned_projects %}
+                                {% for project in projects if project['id'] in assigned_projects %}
+                                    {{ project['project_name'] }}{% if not loop.last %}, {% endif %}
+                                {% endfor %}
+                            {% else %}
+                                Not Assigned
+                            {% endif %}
+                        </p>
+                        <p><strong>Line Manager:</strong>
+                            {% if current_manager %}
+                                {{ current_manager['username'] }} {{ current_manager['surname'] or '' }}
+                            {% else %}
+                                Not Assigned
+                            {% endif %}
+                        </p>
+                        <p><strong>Phone:</strong> {{ user['phone_number'] or 'Not Provided' }}</p>
+                        <p><strong>Status:</strong> {{ user['status']|default('active')|title }}</p>
+                        <p><strong>Created:</strong> {{ user['created_at'] }}</p>
+                        <p><strong>Last Login:</strong> {{ user['last_login'] or 'Never' }}</p>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Assignments Modal -->
+        <div class="modal fade assign-modal" id="assignUserModal{{ user['id'] }}" tabindex="-1" data-assign-modal data-user-role="{{ role_key }}">
+            <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
+                <div class="modal-content">
+                    <div class="modal-header bg-primary text-white">
+                        <h5 class="modal-title">Assignments for {{ user['username'] }}</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <form method="POST" action="{{ url_for('update_user_assignments', user_id=user['id']) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="modal-body">
+                            <div class="alert alert-info assign-required-note" role="alert">
+                                <i class="fas fa-circle-info"></i>
+                                Employee and manager accounts require department, at least one assigned project, and a default line manager.
+                            </div>
+                            {% set assigned_projects = user_project_map.get(user['id'], []) %}
+                            {% set missing_fields = [] %}
+                            {% if not user['department'] %}
+                                {% set missing_fields = missing_fields + ['Department'] %}
+                            {% endif %}
+                            {% if not assigned_projects %}
+                                {% set missing_fields = missing_fields + ['Project Access'] %}
+                            {% endif %}
+                            {% if not user['line_manager_id'] %}
+                                {% set missing_fields = missing_fields + ['Line Manager'] %}
+                            {% endif %}
+                            {% if missing_fields %}
+                            <div class="alert alert-warning assign-missing-note" role="alert">
+                                <i class="fas fa-triangle-exclamation"></i>
+                                Missing: {{ missing_fields | join(', ') }}
+                            </div>
+                            {% endif %}
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label" for="dept{{ user['id'] }}">Department <span class="assign-required-star">*</span></label>
+                                    <select id="dept{{ user['id'] }}" name="department" class="form-select" data-assign-required>
+                                        <option value="">Select department</option>
+                                        {% for dept in departments %}
+                                        <option value="{{ dept['department_name'] }}" {% if user['department'] == dept['department_name'] %}selected{% endif %}>
+                                            {{ dept['department_name'] }}
+                                        </option>
+                                        {% endfor %}
+                                    </select>
+                                    <small class="assign-hint">Required for employees and managers.</small>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="branch{{ user['id'] }}">Branch <span class="assign-optional-tag">Optional</span></label>
+                                    <select id="branch{{ user['id'] }}" name="branch" class="form-select">
+                                        <option value="">Select branch</option>
+                                        {% if branches %}
+                                        {% for branch in branches %}
+                                        <option value="{{ branch['branch_name'] }}" {% if user['branch'] == branch['branch_name'] %}selected{% endif %}>
+                                            {{ branch['branch_name'] }}
+                                        </option>
+                                        {% endfor %}
+                                        {% else %}
+                                        <option value="" disabled>No branches available</option>
+                                        {% endif %}
+                                    </select>
+                                    <small class="assign-hint">Use for location reporting.</small>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label">Project Access <span class="assign-required-star">*</span></label>
+                                    <div class="row g-2 border rounded p-3">
+                                        {% for project in projects %}
+                                        <div class="col-md-6">
+                                            <div class="form-check">
+                                                <input
+                                                    class="form-check-input"
+                                                    type="checkbox"
+                                                    name="project_ids"
+                                                    id="project{{ user['id'] }}_{{ project['id'] }}"
+                                                    value="{{ project['id'] }}"
+                                                    {% if project['id'] in assigned_projects %}checked{% endif %}
+                                                    data-assign-required-group="project"
+                                                >
+                                                <label class="form-check-label" for="project{{ user['id'] }}_{{ project['id'] }}">
+                                                    {{ project['project_name'] }}
+                                                </label>
+                                            </div>
+                                        </div>
+                                        {% else %}
+                                        <div class="col-12 text-muted small">No active projects available.</div>
+                                        {% endfor %}
+                                    </div>
+                                    <small class="assign-hint">Employees can submit expenses only for assigned projects. Project manager approves project-linked requests.</small>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="manager{{ user['id'] }}">Default Line Manager <span class="assign-required-star">*</span></label>
+                                    <select id="manager{{ user['id'] }}" name="line_manager_id" class="form-select" data-assign-required>
+                                        <option value="">Select line manager</option>
+                                        {% for manager in managers %}
+                                        {% if manager['id'] != user['id'] %}
+                                        <option value="{{ manager['id'] }}" {% if user['line_manager_id'] == manager['id'] %}selected{% endif %}>
+                                            {{ manager['username'] }} {{ manager['surname'] or '' }} ({{ role_label(manager['role']) }})
+                                        </option>
+                                        {% endif %}
+                                        {% endfor %}
+                                    </select>
+                                    <small class="assign-hint">Required for approvals and reviews.</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-primary">Save Assignments</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
     </div>
     {% else %}
     <div class="alert alert-info" role="alert">
@@ -192,16 +352,94 @@
     {% endif %}
 
     <div class="alert alert-info mt-4" role="alert">
-        <h6 class="alert-heading">
-            <i class="fas fa-shield-alt"></i> Administrative Controls
-        </h6>
-        <p class="mb-2">As an administrator, you can:</p>
+        <h6 class="alert-heading"><i class="fas fa-shield-alt"></i> Team management tips</h6>
         <ul class="mb-0 ps-3">
-            <li>Assign and change user roles (Employee, Line Manager, Finance Manager, Audit Officer, Administrator)</li>
-            <li>Monitor user activities through audit logs</li>
-            <li>Manage user accounts and permissions</li>
-            <li>Ensure compliance with security policies</li>
+            <li>Set up <a href="{{ url_for('admin_organization') }}">Organization</a> (branches, departments, categories) first</li>
+            <li>Assign at least one project per employee for project-linked expenses</li>
+            <li>Default line manager handles general categories (Travel, Transport, etc.)</li>
+            <li>Project manager approves when a project is selected on an expense</li>
         </ul>
+    </div>
+
+    <div class="modal fade" id="createUserModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title"><i class="fas fa-user-plus"></i> Create User</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <form method="post" action="{{ url_for('admin_create_user') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="modal-body">
+                        <div class="row g-3">
+                            <div class="col-md-6"><label class="form-label">Username *</label><input class="form-control" name="username" required></div>
+                            <div class="col-md-6"><label class="form-label">Surname</label><input class="form-control" name="surname"></div>
+                            <div class="col-md-6"><label class="form-label">Email *</label><input class="form-control" type="email" name="email" required></div>
+                            <div class="col-md-6"><label class="form-label">Temporary password *</label><input class="form-control" type="password" name="password" required minlength="8"></div>
+                            <div class="col-md-6">
+                                <label class="form-label">Role *</label>
+                                <select class="form-select" name="role">
+                                    <option value="employee">Employee</option>
+                                    <option value="line_manager">Line Manager</option>
+                                    <option value="finance_manager">Finance Manager</option>
+                                    <option value="administrator">Administrator</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Department *</label>
+                                <select class="form-select" name="department" required>
+                                    <option value="">Select department</option>
+                                    {% for dept in departments %}
+                                    <option value="{{ dept['department_name'] }}">{{ dept['department_name'] }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Branch</label>
+                                <select class="form-select" name="branch">
+                                    <option value="">Optional</option>
+                                    {% for branch in branches %}
+                                    <option value="{{ branch['branch_name'] }}">{{ branch['branch_name'] }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Default line manager *</label>
+                                <select class="form-select" name="line_manager_id" required>
+                                    <option value="">Select manager</option>
+                                    {% for manager in managers %}
+                                    <option value="{{ manager['id'] }}">{{ manager['username'] }} {{ manager['surname'] or '' }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">Project access *</label>
+                                <div class="row g-2 border rounded p-2">
+                                    {% for project in projects %}
+                                    <div class="col-md-6">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" name="project_ids" value="{{ project['id'] }}" id="newuser_proj_{{ project['id'] }}">
+                                            <label class="form-check-label" for="newuser_proj_{{ project['id'] }}">{{ project['project_name'] }}</label>
+                                        </div>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            <div class="col-12">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="activate_now" id="activate_now" checked>
+                                    <label class="form-check-label" for="activate_now">Activate immediately — email sign-in password to user; they must set a new password on first login</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Create user</button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </div>
 </section>
 
@@ -252,6 +490,56 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     applyUserFilters();
+
+    const roleRequiresAssignments = new Set(['employee', 'line_manager', 'finance_manager']);
+    function updateAssignModalState(modal) {
+        const role = (modal.dataset.userRole || '').toLowerCase();
+        const isRequired = roleRequiresAssignments.has(role);
+        let missingCount = 0;
+
+        modal.querySelectorAll('[data-assign-required]').forEach((field) => {
+            field.required = isRequired;
+            const value = (field.value || '').trim();
+            const isMissing = isRequired && !value;
+            field.classList.toggle('assign-missing-field', isMissing);
+            if (isMissing) {
+                missingCount += 1;
+            }
+        });
+
+        const projectChecks = modal.querySelectorAll('[data-assign-required-group="project"]');
+        if (projectChecks.length) {
+            const anyProject = Array.from(projectChecks).some((box) => box.checked);
+            const projectMissing = isRequired && !anyProject;
+            projectChecks.forEach((box) => box.classList.toggle('assign-missing-field', projectMissing));
+            if (projectMissing) {
+                missingCount += 1;
+            }
+        }
+
+        const note = modal.querySelector('.assign-required-note');
+        if (note) {
+            note.style.display = isRequired ? '' : 'none';
+        }
+
+        const missingNote = modal.querySelector('.assign-missing-note');
+        if (missingNote) {
+            missingNote.style.display = missingCount ? '' : 'none';
+        }
+    }
+
+    document.querySelectorAll('[data-assign-modal]').forEach((modal) => {
+        modal.addEventListener('show.bs.modal', () => {
+            updateAssignModalState(modal);
+        });
+        modal.querySelectorAll('[data-assign-required]').forEach((field) => {
+            field.addEventListener('input', () => updateAssignModalState(modal));
+            field.addEventListener('change', () => updateAssignModalState(modal));
+        });
+        modal.querySelectorAll('[data-assign-required-group="project"]').forEach((field) => {
+            field.addEventListener('change', () => updateAssignModalState(modal));
+        });
+    });
 });
 </script>
 {% endif %}

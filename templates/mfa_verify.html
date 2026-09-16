@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+
+{% block title %}Verify Sign-In - ExpenseFlow{% endblock %}
+
+{% block content %}
+<section class="auth-screen">
+    <div class="auth-container">
+        <div class="auth-card">
+            <div class="auth-brand">
+                <a class="auth-brand-name" href="{{ url_for('login') }}">
+                    <i class="fas fa-check-circle"></i> EXPENSE<span>FLOW</span>
+                </a>
+                <span class="auth-muni">Security and Privacy by Design</span>
+            </div>
+
+            <div class="mfa-verify-icon" aria-hidden="true">
+                <i class="fas fa-shield-alt"></i>
+            </div>
+
+            <h2>Verify Sign-In</h2>
+            <p class="auth-sub">
+                We sent a 6-digit verification code to
+                <strong class="mfa-email">{{ pending_email }}</strong>.
+                It expires in {{ minutes }} minutes.
+            </p>
+
+            <form method="POST" action="{{ url_for('verify_mfa') }}" class="mfa-verify-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="mb-3">
+                    <label class="form-label" for="mfaCode">Verification Code</label>
+                    <input
+                        id="mfaCode"
+                        name="mfa_code"
+                        class="form-control form-control-lg mfa-code-input text-center"
+                        type="text"
+                        inputmode="numeric"
+                        pattern="[0-9]{6}"
+                        autocomplete="one-time-code"
+                        maxlength="6"
+                        placeholder="000000"
+                        required
+                        autofocus
+                    >
+                    <div class="form-text">Enter the code from your email. Numbers only.</div>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block w-100">
+                    <i class="fas fa-unlock-alt"></i> Verify and Continue
+                </button>
+            </form>
+
+            <div class="auth-footer">
+                Did not receive a code?
+                <a href="{{ url_for('login') }}">Sign in again</a>
+            </div>
+        </div>
+
+        <div class="alert alert-info auth-note small mt-3">
+            <i class="fas fa-lock"></i>
+            <strong>Multi-factor authentication</strong> is required for privileged roles to protect financial approvals and audit data.
+        </div>
+    </div>
+</section>
+{% endblock %}

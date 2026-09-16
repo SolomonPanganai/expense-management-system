@@ -1,0 +1,5 @@
+﻿{
+  "ok": false,
+  "error": "Could not detect package manager for file: test-snyk-req.txt",
+  "path": "C:\\Users\\HP\\source\\repos\\expense-management-system"
+}

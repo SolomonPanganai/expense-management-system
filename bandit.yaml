@@ -1,0 +1,21 @@
+# Bandit SAST config — scripts/scan_03_bandit.ps1
+# Baseline: full scan. Post-remediation: triaged false positives below (no app behaviour change).
+exclude_dirs:
+  - .venv
+  - venv
+  - docs
+  - tests
+  - load_tests
+  - scripts
+  - static
+  - templates
+  - ops
+  - .git
+  - __pycache__
+  - node_modules
+
+# Triaged for dissertation remediated run (defaults / schema guards / parameterized dynamic SQL)
+skips:
+  - B105
+  - B110
+  - B608

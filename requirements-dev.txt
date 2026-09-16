@@ -1,0 +1,2 @@
+# Security scanning (install after requirements.txt)
+bandit>=1.7.8

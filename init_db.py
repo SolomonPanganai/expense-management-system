@@ -110,7 +110,7 @@ def create_database():
                 surname VARCHAR(100),
                 email VARCHAR(100) NOT NULL UNIQUE,
                 password VARCHAR(255) NOT NULL,
-                role ENUM('employee', 'line_manager', 'finance_manager', 'administrator', 'audit_officer', 'manager', 'admin') DEFAULT 'employee',
+                role ENUM('employee', 'line_manager', 'finance_manager', 'administrator', 'manager', 'admin') DEFAULT 'employee',
                 department VARCHAR(100),
                 branch VARCHAR(100),
                 phone_number VARCHAR(255),
@@ -119,6 +119,8 @@ def create_database():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 last_login TIMESTAMP NULL,
+                password_changed_at TIMESTAMP NULL,
+                must_change_password TINYINT(1) NOT NULL DEFAULT 0,
                 two_factor_enabled BOOLEAN DEFAULT FALSE,
                 INDEX idx_email (email),
                 INDEX idx_role (role)
@@ -129,12 +131,21 @@ def create_database():
         # Ensure existing deployments support the expanded actor role model.
         cursor.execute("""
             ALTER TABLE users
-            MODIFY COLUMN role ENUM('employee', 'line_manager', 'finance_manager', 'administrator', 'audit_officer', 'manager', 'admin') DEFAULT 'employee'
+            MODIFY COLUMN role ENUM('employee', 'line_manager', 'finance_manager', 'administrator', 'manager', 'admin') DEFAULT 'employee'
         """)
         _ensure_column(cursor, db_name, 'users', 'surname', 'VARCHAR(100)')
         _ensure_column(cursor, db_name, 'users', 'branch', 'VARCHAR(100)')
         cursor.execute("ALTER TABLE users MODIFY COLUMN phone_number VARCHAR(255)")
         _ensure_column(cursor, db_name, 'users', 'status', "ENUM('active', 'inactive') DEFAULT 'active'")
+        _ensure_column(cursor, db_name, 'users', 'password_changed_at', 'TIMESTAMP NULL')
+        _ensure_column(cursor, db_name, 'users', 'must_change_password', 'TINYINT(1) NOT NULL DEFAULT 0')
+        cursor.execute(
+            """
+            UPDATE users
+            SET password_changed_at = COALESCE(last_login, updated_at, created_at)
+            WHERE password_changed_at IS NULL
+            """
+        )
         cursor.execute("UPDATE users SET role = 'administrator' WHERE role = 'admin'")
         cursor.execute("UPDATE users SET role = 'line_manager' WHERE role = 'manager'")
         cursor.execute("UPDATE users SET status = 'inactive' WHERE is_active = FALSE")
@@ -309,24 +320,35 @@ def create_database():
                 approval_date TIMESTAMP NULL,
                 comments TEXT,
                 department VARCHAR(100),
+                line_manager_id INT NULL,
                 project_id INT NULL,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
                 FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE SET NULL,
+                FOREIGN KEY (line_manager_id) REFERENCES users(id) ON DELETE SET NULL,
                 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL,
                 INDEX idx_user_id (user_id),
                 INDEX idx_status (status),
                 INDEX idx_department (department),
+                INDEX idx_line_manager_id (line_manager_id),
                 INDEX idx_project_id (project_id),
                 INDEX idx_created_at (created_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         """)
         _ensure_column(cursor, db_name, 'expenses', 'project_id', 'INT NULL')
+        _ensure_column(cursor, db_name, 'expenses', 'line_manager_id', 'INT NULL')
         _ensure_index(cursor, db_name, 'expenses', 'idx_project_id', 'project_id')
+        _ensure_index(cursor, db_name, 'expenses', 'idx_line_manager_id', 'line_manager_id')
         if not _foreign_key_for_column_exists(cursor, db_name, 'expenses', 'project_id', 'projects'):
             cursor.execute("""
                 ALTER TABLE expenses
                 ADD CONSTRAINT fk_expenses_project
                 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+            """)
+        if not _foreign_key_for_column_exists(cursor, db_name, 'expenses', 'line_manager_id', 'users'):
+            cursor.execute("""
+                ALTER TABLE expenses
+                ADD CONSTRAINT fk_expenses_line_manager
+                FOREIGN KEY (line_manager_id) REFERENCES users(id) ON DELETE SET NULL
             """)
         print("✓ Created expenses table")
 
@@ -466,6 +488,24 @@ def create_database():
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         """)
         print("✓ Created data_access_logs table")
+
+        # Create privacy requests table for self-service workflows
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS privacy_requests (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                request_type ENUM('export', 'delete') NOT NULL,
+                status ENUM('submitted', 'in_progress', 'completed', 'rejected') DEFAULT 'submitted',
+                note VARCHAR(255) NULL,
+                requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                completed_at TIMESTAMP NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_privacy_user (user_id),
+                INDEX idx_privacy_status (status),
+                INDEX idx_privacy_type (request_type)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        """)
+        print("✓ Created privacy_requests table")
         
         # Create security settings table
         cursor.execute("""
@@ -504,97 +544,25 @@ def create_database():
             ('finance_approval_threshold', '1000', 'Amount threshold requiring finance manager final approval'),
             ('encryption_enabled', 'true', 'Enable data encryption'),
             ('audit_logging_enabled', 'true', 'Enable audit logging'),
-            ('require_two_factor', 'false', 'Require two-factor authentication'),
+            ('require_two_factor', 'true', 'Require two-factor authentication for privileged roles'),
             ('audit_log_retention_days', '365', 'Retention period before audit records are archived'),
+            ('password_retention_days', '90', 'Maximum password age (days); prior passwords retained to prevent reuse (AUTH-08)'),
             ('login_attempt_retention_days', '90', 'Retention period for login attempt telemetry'),
-            ('session_record_retention_days', '30', 'Retention period for terminated session records')
-            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+            ('session_record_retention_days', '30', 'Retention period for terminated session records'),
+            ('notify_admin_on_settings_change', 'true', 'Email administrators when configuration settings are saved (modification indication)'),
+            ('configuration_drift_monitoring_enabled', 'true', 'Show dashboard alerts when security-related settings are disabled')
+            ON DUPLICATE KEY UPDATE description = VALUES(description)
         """)
         print("✓ Created security_settings with defaults")
-        
-        # Insert default demo users for each actor role
-        default_users = [
-            {
-                'username': 'Admin',
-                'surname': 'User',
-                'email': 'admin@expenses.local',
-                'password': os.environ.get('DEMO_ADMIN_PASSWORD', 'Admin@123'),
-                'role': 'administrator',
-                'department': 'Administration',
-                'branch': 'Head Office',
-            },
-            {
-                'username': 'Line',
-                'surname': 'Manager',
-                'email': 'manager@expenses.local',
-                'password': os.environ.get('DEMO_MANAGER_PASSWORD', 'Manager@123'),
-                'role': 'line_manager',
-                'department': 'Marketing',
-                'branch': 'Head Office',
-            },
-            {
-                'username': 'Finance',
-                'surname': 'Manager',
-                'email': 'finance@expenses.local',
-                'password': os.environ.get('DEMO_FINANCE_PASSWORD', 'Finance@123'),
-                'role': 'finance_manager',
-                'department': 'Finance',
-                'branch': 'Head Office',
-            },
-            {
-                'username': 'Audit',
-                'surname': 'Officer',
-                'email': 'audit@expenses.local',
-                'password': os.environ.get('DEMO_AUDIT_PASSWORD', 'Audit@123'),
-                'role': 'audit_officer',
-                'department': 'Compliance',
-                'branch': 'Head Office',
-            },
-            {
-                'username': 'Employee',
-                'surname': 'Tester',
-                'email': 'employee@expenses.local',
-                'password': os.environ.get('DEMO_EMPLOYEE_PASSWORD', 'Employee@123'),
-                'role': 'employee',
-                'department': 'Marketing',
-                'branch': 'Head Office',
-            },
-        ]
-
-        for user in default_users:
-            hashed_password = hash_password(user['password'])
-            cursor.execute("""
-                INSERT INTO users (username, surname, email, password, role, department, branch, status, is_active)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, 'active', TRUE)
-                ON DUPLICATE KEY UPDATE
-                    username = VALUES(username),
-                    surname = VALUES(surname),
-                    password = VALUES(password),
-                    role = VALUES(role),
-                    department = VALUES(department),
-                    branch = VALUES(branch),
-                    status = VALUES(status),
-                    is_active = VALUES(is_active)
-            """, (
-                user['username'],
-                user['surname'],
-                user['email'],
-                hashed_password,
-                user['role'],
-                user['department'],
-                user['branch'],
-            ))
-        print("✓ Created/updated default demo users")
         
         conn.commit()
         cursor.close()
         conn.close()
         
         print("\n✓ Database initialization completed successfully!")
-        print("\nDefault user credentials:")
-        for user in default_users:
-            print(f"  {user['role']}: {user['email']} / {user['password']}")
-        print("\nPlease change these default passwords after first login!")
+        print("\nNo @expenses.local demo users are seeded.")
+        print("Register accounts via /register or use your project test users.")
+        print("List users: SELECT id, email, role FROM users;  (MySQL client)")
         
     except Error as e:
         print(f"✗ Error: {e}")

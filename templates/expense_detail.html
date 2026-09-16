@@ -9,6 +9,11 @@
         <p>Detailed record view including project, review history, and attached receipt metadata.</p>
     </div>
     <div class="header-actions">
+        {% if has_role('employee') and expense['status'] == 'pending' and expense['user_id'] == session.get('id') %}
+        <a href="{{ url_for('edit_expense', expense_id=expense['id']) }}" class="btn btn-warning text-dark">
+            <i class="fas fa-edit"></i> Edit Request
+        </a>
+        {% endif %}
         <a href="{{ url_for('view_expenses') }}" class="btn btn-secondary">
             <i class="fas fa-arrow-left"></i> Back to List
         </a>
@@ -50,8 +55,15 @@
                             </p>
                             <p>
                                 <strong>Submitted By:</strong><br>
-                                {{ expense['submitter_name'] }}{% if expense['submitter_surname'] %} {{ expense['submitter_surname'] }}{% endif %}
+                                {{ expense['submitter_name'] or '—' }}
                             </p>
+                            {% if expense['line_manager_name'] %}
+                            <p>
+                                <strong>Assigned Reviewer:</strong><br>
+                                {{ expense['line_manager_name'] }}
+                                <span class="badge bg-info text-dark">Line Manager</span>
+                            </p>
+                            {% endif %}
                             <p>
                                 <strong>Status:</strong><br>
                                 {% if expense['status'] == 'pending' %}
@@ -102,7 +114,14 @@
                         <div class="col-md-6">
                             <p>
                                 <strong>Reviewed By:</strong><br>
-                                <small class="text-muted">Reviewer ID: {{ expense['approved_by'] }}</small>
+                                {% if expense['reviewer_name'] %}
+                                {{ expense['reviewer_name'] }}
+                                {% if expense['reviewer_role'] %}
+                                <span class="badge bg-secondary">{{ role_label(expense['reviewer_role']) }}</span>
+                                {% endif %}
+                                {% else %}
+                                <span class="text-muted">—</span>
+                                {% endif %}
                             </p>
                         </div>
                         <div class="col-md-6">

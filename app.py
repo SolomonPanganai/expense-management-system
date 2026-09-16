@@ -7,7 +7,7 @@ from flask import Flask, render_template, request, jsonify, session, redirect, u
 from flask_mysqldb import MySQL
 from werkzeug.security import check_password_hash as legacy_check_password_hash
 from werkzeug.utils import secure_filename
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date
 from functools import wraps
 from uuid import uuid4
 from logging.handlers import TimedRotatingFileHandler
@@ -28,8 +28,10 @@ import hmac
 import hashlib
 import mimetypes
 import time
+from decimal import Decimal
 from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
+from io import BytesIO
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
 
@@ -83,9 +85,6 @@ ROLE_ALIASES = {
     'finance': 'finance_manager',
     'admin': 'administrator',
     'administrator': 'administrator',
-    'audit_officer': 'audit_officer',
-    'audit officer': 'audit_officer',
-    'auditor': 'audit_officer',
 }
 
 ROLE_LABELS = {
@@ -93,10 +92,75 @@ ROLE_LABELS = {
     'line_manager': 'Line Manager',
     'finance_manager': 'Finance Manager',
     'administrator': 'Administrator',
-    'audit_officer': 'Audit Officer',
 }
 
+PRIVILEGED_ROLES = {'line_manager', 'finance_manager', 'administrator'}
+MFA_TOKEN_MINUTES = int(os.environ.get('MFA_TOKEN_MINUTES', '10'))
+MFA_ENABLED = env_flag('MFA_ENABLED', True)
+
 FINANCE_APPROVAL_THRESHOLD = float(os.environ.get('FINANCE_APPROVAL_THRESHOLD', '1000'))
+
+# Dissertation PoC expense scenarios (?scenario=a|b|c on /expenses/new)
+EXPENSE_POC_SCENARIOS = {
+    'a': {
+        'label': 'Scenario A (APR-01) — Clayton → Solomon, $500, LM approves',
+        'title': 'PoC Scenario A — client visit supplies',
+        'description': (
+            'Office supplies for client site visit; below finance escalation threshold '
+            'for dissertation PoC APR-01.'
+        ),
+        'amount': '500.00',
+        'category_name': 'Travel',
+    },
+    'b': {
+        'label': 'Scenario B (APR-02/03) — Employee → Line, $1500, FM final approve',
+        'title': 'PoC Scenario B — conference travel',
+        'description': (
+            'Regional conference costs exceed USD 1000 threshold; finance manager '
+            'final approval APR-02/03.'
+        ),
+        'amount': '1500.00',
+        'category_name': 'Travel',
+    },
+    'c': {
+        'label': 'Scenario C (APR-04) — Employee → Line, $800, LM rejects',
+        'title': 'PoC Scenario C — unsupported software licence',
+        'description': (
+            'Third-party licence not in approved budget; rejection path testing APR-04.'
+        ),
+        'amount': '800.00',
+        'category_name': 'Transport',
+    },
+}
+
+
+def build_expense_poc_prefill(scenario_key, categories):
+    """Return form defaults for dissertation PoC scenarios (?scenario=a|b|c)."""
+    key = (scenario_key or '').strip().lower()
+    if key not in EXPENSE_POC_SCENARIOS:
+        return None
+
+    spec = EXPENSE_POC_SCENARIOS[key]
+    category_id = None
+    category_name = spec['category_name']
+    for category in categories:
+        if (category.get('category_name') or '').lower() == category_name.lower():
+            category_id = category.get('id')
+            category_name = category.get('category_name') or category_name
+            break
+
+    return {
+        'scenario_key': key,
+        'label': spec['label'],
+        'title': spec['title'],
+        'description': spec['description'],
+        'amount': spec['amount'],
+        'category_id': category_id,
+        'category_name': category_name,
+        'expense_date': datetime.now().strftime('%Y-%m-%d'),
+    }
+
+
 DEFAULT_SESSION_TIMEOUT_MINUTES = int(os.environ.get('SESSION_TIMEOUT_MINUTES', '30'))
 BCRYPT_ROUNDS = int(os.environ.get('BCRYPT_ROUNDS', '12'))
 MAX_RECEIPT_SIZE_BYTES = int(os.environ.get('MAX_RECEIPT_SIZE_BYTES', str(5 * 1024 * 1024)))
@@ -105,6 +169,509 @@ LOGIN_ATTEMPT_WINDOW_MINUTES = int(os.environ.get('LOGIN_ATTEMPT_WINDOW_MINUTES'
 LOGIN_LOCKOUT_MINUTES = int(os.environ.get('LOGIN_LOCKOUT_MINUTES', '15'))
 AUDIT_LOG_RETENTION_DAYS = int(os.environ.get('AUDIT_LOG_RETENTION_DAYS', '365'))
 LOGIN_ATTEMPT_RETENTION_DAYS = int(os.environ.get('LOGIN_ATTEMPT_RETENTION_DAYS', '90'))
+DEFAULT_PASSWORD_RETENTION_DAYS = int(os.environ.get('PASSWORD_RETENTION_DAYS', '90'))
+
+# Runtime security settings (admin UI overrides env defaults; cached per request cycle)
+_SECURITY_SETTINGS_CACHE = {}
+_SECURITY_SETTINGS_LOADED = False
+
+
+def invalidate_security_settings_cache():
+    global _SECURITY_SETTINGS_LOADED
+    _SECURITY_SETTINGS_LOADED = False
+    _SECURITY_SETTINGS_CACHE.clear()
+
+
+def load_security_settings(force=False):
+    """Load security_settings from DB; fall back to env defaults."""
+    global _SECURITY_SETTINGS_LOADED
+    if _SECURITY_SETTINGS_LOADED and not force:
+        return _SECURITY_SETTINGS_CACHE
+
+    defaults = {
+        'session_timeout_minutes': str(DEFAULT_SESSION_TIMEOUT_MINUTES),
+        'max_login_attempts': str(MAX_LOGIN_ATTEMPTS),
+        'finance_approval_threshold': str(
+            int(FINANCE_APPROVAL_THRESHOLD)
+            if float(FINANCE_APPROVAL_THRESHOLD).is_integer()
+            else FINANCE_APPROVAL_THRESHOLD
+        ),
+        'audit_log_retention_days': str(AUDIT_LOG_RETENTION_DAYS),
+        'password_retention_days': str(DEFAULT_PASSWORD_RETENTION_DAYS),
+        'encryption_enabled': 'true',
+        'audit_logging_enabled': 'true',
+        'require_two_factor': 'true' if MFA_ENABLED else 'false',
+        'notify_admin_on_settings_change': 'true',
+        'configuration_drift_monitoring_enabled': 'true',
+    }
+    settings = dict(defaults)
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        cursor.execute("SELECT setting_key, setting_value FROM security_settings")
+        for row in cursor.fetchall():
+            key = str(row.get('setting_key') or '').strip()
+            if key:
+                settings[key] = str(row.get('setting_value') or '').strip()
+    except Exception as exc:
+        audit_logger.warning(f"Security settings load failed, using defaults: {exc}")
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+    _SECURITY_SETTINGS_CACHE.clear()
+    _SECURITY_SETTINGS_CACHE.update(settings)
+    _SECURITY_SETTINGS_LOADED = True
+    return _SECURITY_SETTINGS_CACHE
+
+
+def get_security_setting(key, default=None):
+    settings = load_security_settings()
+    value = settings.get(key)
+    if value is None or value == '':
+        return default
+    return value
+
+
+def get_security_setting_int(key, default):
+    try:
+        return int(get_security_setting(key, str(default)))
+    except (TypeError, ValueError):
+        return int(default)
+
+
+def get_security_setting_bool(key, default=True):
+    value = str(get_security_setting(key, 'true' if default else 'false')).strip().lower()
+    return value in {'1', 'true', 'yes', 'y', 'on'}
+
+
+def get_effective_session_timeout_minutes():
+    return max(5, get_security_setting_int('session_timeout_minutes', DEFAULT_SESSION_TIMEOUT_MINUTES))
+
+
+def get_effective_max_login_attempts():
+    return max(1, get_security_setting_int('max_login_attempts', MAX_LOGIN_ATTEMPTS))
+
+
+def get_effective_finance_approval_threshold():
+    raw = get_security_setting('finance_approval_threshold', str(FINANCE_APPROVAL_THRESHOLD))
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return FINANCE_APPROVAL_THRESHOLD
+
+
+def get_effective_audit_log_retention_days():
+    return max(30, get_security_setting_int('audit_log_retention_days', AUDIT_LOG_RETENTION_DAYS))
+
+
+def get_effective_password_min_length():
+    return max(8, get_security_setting_int('password_min_length', 8))
+
+
+def get_effective_password_retention_days():
+    """Maximum password age and password-history retention window (administrator-configurable)."""
+    return max(30, get_security_setting_int('password_retention_days', DEFAULT_PASSWORD_RETENTION_DAYS))
+
+
+def is_audit_logging_enabled():
+    return get_security_setting_bool('audit_logging_enabled', True)
+
+
+def is_encryption_enabled():
+    return get_security_setting_bool('encryption_enabled', True)
+
+
+def is_mfa_policy_enabled():
+    """True when deployment MFA is on and the admin policy flag allows it."""
+    if not MFA_ENABLED:
+        return False
+    return get_security_setting_bool('require_two_factor', True)
+
+
+BOOLEAN_SECURITY_SETTING_KEYS = frozenset({
+    'require_two_factor',
+    'audit_logging_enabled',
+    'encryption_enabled',
+    'notify_admin_on_settings_change',
+    'configuration_drift_monitoring_enabled',
+})
+
+SECURITY_SETTING_DEFAULTS = {
+    'notify_admin_on_settings_change': (
+        'true',
+        'Email administrators when configuration settings are saved (modification indication)',
+    ),
+    'configuration_drift_monitoring_enabled': (
+        'true',
+        'Show dashboard alerts when security-related settings are disabled',
+    ),
+    'password_retention_days': (
+        '90',
+        'Maximum password age in days; previous passwords retained for reuse prevention (AUTH-08)',
+    ),
+}
+
+
+def normalize_security_setting_value(setting_key, raw_value):
+    """Normalize submitted values so booleans persist as true/false strings."""
+    value = str(raw_value or '').strip()
+    if setting_key in BOOLEAN_SECURITY_SETTING_KEYS:
+        return 'true' if str(value).lower() in {'1', 'true', 'yes', 'y', 'on'} else 'false'
+    return value
+
+
+def is_admin_settings_change_notification_enabled():
+    return get_security_setting_bool('notify_admin_on_settings_change', True)
+
+
+def is_configuration_drift_monitoring_enabled():
+    return get_security_setting_bool('configuration_drift_monitoring_enabled', True)
+
+
+def build_configuration_drift_alerts():
+    """Surface intentional admin choices that weaken security controls (not env drift)."""
+    if not is_configuration_drift_monitoring_enabled():
+        return []
+
+    alerts = []
+    if not is_audit_logging_enabled():
+        alerts.append('Audit logging is disabled in system settings until re-enabled by an administrator.')
+    if not is_encryption_enabled():
+        alerts.append('Sensitive field encryption is disabled in system settings until re-enabled.')
+    if MFA_ENABLED and not is_mfa_policy_enabled():
+        alerts.append('Two-factor authentication is disabled for privileged roles in system settings.')
+    if not is_admin_settings_change_notification_enabled():
+        alerts.append('Administrator modification indication (settings-change email) is currently disabled.')
+    return alerts
+
+
+def ensure_security_settings_schema():
+    """Ensure newer security_settings keys exist for existing databases."""
+    global SECURITY_SETTINGS_SCHEMA_READY
+    if SECURITY_SETTINGS_SCHEMA_READY:
+        return True
+
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        for setting_key, (setting_value, description) in SECURITY_SETTING_DEFAULTS.items():
+            cursor.execute(
+                """
+                INSERT INTO security_settings (setting_key, setting_value, description)
+                VALUES (%s, %s, %s)
+                ON DUPLICATE KEY UPDATE description = VALUES(description)
+                """,
+                (setting_key, setting_value, description),
+            )
+        get_db_connection().commit()
+        SECURITY_SETTINGS_SCHEMA_READY = True
+        invalidate_security_settings_cache()
+        return True
+    except Exception as exc:
+        try:
+            get_db_connection().rollback()
+        except Exception:
+            pass
+        audit_logger.warning(f"Security settings schema check failed: {exc}")
+        return False
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+def notify_admin_settings_changed(changes, changed_by_username):
+    """Email administrators when system configuration is modified."""
+    recipients = get_admin_notification_recipients()
+    if not recipients or not changes:
+        return False, 'No admin recipients or no changes'
+
+    changed_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    detail_rows = [('Changed By', changed_by_username or 'Unknown')]
+    for item in changes[:12]:
+        label = str(item.get('key') or '').replace('_', ' ').title()
+        detail_rows.append(
+            (label, f"{item.get('previous', '—')} → {item.get('current', '—')}")
+        )
+    if len(changes) > 12:
+        detail_rows.append(('Additional changes', f'{len(changes) - 12} more setting(s) updated'))
+
+    subject = f'{SYSTEM_NAME}: System configuration updated'
+    body, html_body = build_system_email(
+        subject=subject,
+        greeting='Hello Administrator,',
+        intro_lines=[
+            'One or more system configuration settings were changed in the administrator settings screen.',
+            'Please review the changes below and confirm they match your security policy.',
+        ],
+        detail_rows=detail_rows + [('Changed At', changed_at)],
+        action_label='Review System Settings',
+        action_url=resolve_system_destination_url('/admin/settings'),
+        footer_note=(
+            'To stop these emails, disable notify_admin_on_settings_change in System Settings. '
+            'Disabled controls remain off until you change them again.'
+        ),
+    )
+    return send_email_notification(subject, body, recipients, html_body=html_body)
+
+
+CRITICAL_SECURITY_SETTING_KEYS = frozenset({
+    'require_two_factor',
+    'audit_logging_enabled',
+    'encryption_enabled',
+})
+
+INTEGER_SECURITY_SETTING_RULES = {
+    'password_min_length': {'min': 8, 'max': 64, 'secure_min': 10},
+    'session_timeout_minutes': {'min': 5, 'max': 120, 'secure_max': 30},
+    'max_login_attempts': {'min': 3, 'max': 10, 'secure_max': 5},
+    'finance_approval_threshold': {'min': 0, 'max': 10000000},
+    'audit_log_retention_days': {'min': 90, 'max': 2555, 'secure_min': 365},
+    'password_retention_days': {'min': 30, 'max': 1825, 'secure_min': 90},
+    'login_attempt_retention_days': {'min': 30, 'max': 365, 'secure_min': 90},
+    'session_record_retention_days': {'min': 7, 'max': 90, 'secure_min': 30},
+}
+
+
+def get_maximum_security_profile():
+    """Recommended values for maximum-security operation (administrator may apply in one action)."""
+    profile = {
+        'password_min_length': '12',
+        'session_timeout_minutes': '30',
+        'max_login_attempts': '5',
+        'require_two_factor': 'true',
+        'encryption_enabled': 'true',
+        'audit_logging_enabled': 'true',
+        'notify_admin_on_settings_change': 'true',
+        'configuration_drift_monitoring_enabled': 'true',
+        'audit_log_retention_days': '365',
+        'password_retention_days': '90',
+        'login_attempt_retention_days': '90',
+        'session_record_retention_days': '30',
+    }
+    if MFA_ENABLED:
+        profile['require_two_factor'] = 'true'
+    return profile
+
+
+def coerce_integer_security_setting(setting_key, raw_value):
+    """Parse and clamp integer security settings to enforced bounds."""
+    rules = INTEGER_SECURITY_SETTING_RULES.get(setting_key)
+    if not rules:
+        return str(raw_value or '').strip(), None
+
+    try:
+        numeric = int(str(raw_value or '').strip())
+    except (TypeError, ValueError):
+        return None, f'{setting_key} must be a whole number.'
+
+    minimum = int(rules['min'])
+    maximum = int(rules['max'])
+    if numeric < minimum or numeric > maximum:
+        return None, (
+            f'{setting_key} must be between {minimum} and {maximum} '
+            f'(maximum-security recommendation: {rules.get("secure_min") or rules.get("secure_max")}).'
+        )
+    return str(numeric), None
+
+
+def normalize_security_setting_submission(setting_key, raw_value):
+    """Normalize a submitted setting value with type-specific rules."""
+    if setting_key in BOOLEAN_SECURITY_SETTING_KEYS:
+        return normalize_security_setting_value(setting_key, raw_value), None
+    if setting_key in INTEGER_SECURITY_SETTING_RULES:
+        return coerce_integer_security_setting(setting_key, raw_value)
+    if setting_key == 'finance_approval_threshold':
+        try:
+            amount = float(str(raw_value or '').strip())
+        except (TypeError, ValueError):
+            return None, 'finance_approval_threshold must be a valid number.'
+        rules = INTEGER_SECURITY_SETTING_RULES['finance_approval_threshold']
+        if amount < rules['min'] or amount > rules['max']:
+            return None, f'finance_approval_threshold must be between {rules["min"]} and {rules["max"]}.'
+        if float(amount).is_integer():
+            return str(int(amount)), None
+        return str(amount), None
+    return str(raw_value or '').strip(), None
+
+
+def collect_security_setting_changes(proposed_values, previous_values):
+    """Return list of {key, previous, current} for values that differ."""
+    changes = []
+    for setting_key, current_value in proposed_values.items():
+        if setting_key not in previous_values:
+            continue
+        previous_value = previous_values.get(setting_key, '')
+        if current_value == previous_value:
+            continue
+        changes.append({
+            'key': setting_key,
+            'previous': previous_value,
+            'current': current_value,
+        })
+    return changes
+
+
+def detect_security_weakening_changes(changes):
+    """Identify changes that reduce security posture and require explicit confirmation."""
+    weakening = []
+    for item in changes:
+        key = item['key']
+        previous = str(item.get('previous') or '').strip().lower()
+        current = str(item.get('current') or '').strip().lower()
+        if key in CRITICAL_SECURITY_SETTING_KEYS and previous in {'true', '1', 'yes', 'on'} and current in {'false', '0', 'no', 'off'}:
+            weakening.append(key)
+    return weakening
+
+
+def validate_security_settings_submission(proposed_values, previous_values, confirm_weakening=False):
+    """
+    Validate administrator settings before commit.
+    Returns (normalized_values, errors, warnings).
+    """
+    errors = []
+    warnings = []
+    normalized = {}
+
+    for setting_key, raw_value in proposed_values.items():
+        if setting_key not in previous_values:
+            continue
+        safe_value, field_error = normalize_security_setting_submission(setting_key, raw_value)
+        if field_error:
+            errors.append(field_error)
+            continue
+        normalized[setting_key] = safe_value
+
+    changes = collect_security_setting_changes(normalized, previous_values)
+    weakening = detect_security_weakening_changes(changes)
+    if weakening and not confirm_weakening:
+        labels = ', '.join(key.replace('_', ' ') for key in weakening)
+        errors.append(
+            f'Disabling critical security controls ({labels}) requires checking '
+            '"I confirm reducing security" below.'
+        )
+
+    for setting_key, value in normalized.items():
+        if setting_key not in INTEGER_SECURITY_SETTING_RULES:
+            continue
+        rules = INTEGER_SECURITY_SETTING_RULES[setting_key]
+        try:
+            numeric = int(value)
+        except (TypeError, ValueError):
+            continue
+        secure_min = rules.get('secure_min')
+        secure_max = rules.get('secure_max')
+        if secure_min is not None and numeric < int(secure_min):
+            warnings.append(
+                f'{setting_key} is {numeric}; maximum-security recommendation is at least {secure_min}.'
+            )
+        if secure_max is not None and numeric > int(secure_max):
+            warnings.append(
+                f'{setting_key} is {numeric}; maximum-security recommendation is at most {secure_max}.'
+            )
+
+    return normalized, errors, warnings
+
+
+def assess_security_settings_health(settings_map):
+    """Summarise how closely current settings match maximum-security recommendations."""
+    profile = get_maximum_security_profile()
+    issues = []
+    for setting_key, recommended in profile.items():
+        current = str(settings_map.get(setting_key, '')).strip().lower()
+        recommended_norm = str(recommended).strip().lower()
+        if setting_key in BOOLEAN_SECURITY_SETTING_KEYS:
+            if current != recommended_norm:
+                issues.append(f'{setting_key} is not at the maximum-security setting ({recommended}).')
+        elif setting_key in INTEGER_SECURITY_SETTING_RULES:
+            try:
+                current_num = int(float(current))
+            except (TypeError, ValueError):
+                issues.append(f'{setting_key} is missing or invalid.')
+                continue
+            rules = INTEGER_SECURITY_SETTING_RULES[setting_key]
+            secure_min = rules.get('secure_min')
+            secure_max = rules.get('secure_max')
+            if secure_min is not None and current_num < int(secure_min):
+                issues.append(f'{setting_key}={current_num} (recommend >= {secure_min}).')
+            if secure_max is not None and current_num > int(secure_max):
+                issues.append(f'{setting_key}={current_num} (recommend <= {secure_max}).')
+
+    if not issues:
+        return {
+            'level': 'maximum',
+            'label': 'Maximum security profile',
+            'badge_class': 'success',
+            'issues': [],
+        }
+    critical = [
+        issue for issue in issues
+        if any(token in issue for token in ('require_two_factor', 'audit_logging_enabled', 'encryption_enabled'))
+    ]
+    if critical:
+        return {
+            'level': 'weak',
+            'label': 'Security controls need attention',
+            'badge_class': 'danger',
+            'issues': issues,
+        }
+    return {
+        'level': 'good',
+        'label': 'Good — minor hardening available',
+        'badge_class': 'warning',
+        'issues': issues,
+    }
+
+
+def merge_settings_display_rows(settings_rows, value_overrides):
+    """Apply unsaved form values when re-rendering after validation errors."""
+    if not value_overrides:
+        return settings_rows
+    merged = []
+    for row in settings_rows:
+        item = dict(row)
+        key = item.get('setting_key')
+        if key in value_overrides:
+            item['setting_value'] = value_overrides[key]
+        merged.append(item)
+    return merged
+
+
+def persist_security_setting_changes(cursor, changes):
+    for item in changes:
+        cursor.execute(
+            """
+            UPDATE security_settings
+            SET setting_value = %s
+            WHERE setting_key = %s
+            """,
+            (item['current'], item['key']),
+        )
+
+
+def finalize_security_settings_save(changes, changed_by, notify_before_save):
+    """Commit cache refresh, audit trail, and optional admin notification."""
+    get_db_connection().commit()
+    invalidate_security_settings_cache()
+    if not changes:
+        return False
+    change_summary = '; '.join(
+        f"{item['key']}: {item['previous']} -> {item['current']}"
+        for item in changes[:8]
+    )
+    if len(changes) > 8:
+        change_summary += f'; (+{len(changes) - 8} more)'
+    audit_log('UPDATE', 'system_settings', f'Updated settings: {change_summary}')
+    if notify_before_save:
+        notify_admin_settings_changed(changes, changed_by)
+    return True
+
+
+def is_mfa_required_for_role(role):
+    """Privileged roles must complete email MFA at login when policy is enabled."""
+    return is_mfa_policy_enabled() and is_privileged_role(role)
+
+
 SESSION_RECORD_RETENTION_DAYS = int(os.environ.get('SESSION_RECORD_RETENTION_DAYS', '30'))
 RETENTION_JOB_INTERVAL_MINUTES = int(os.environ.get('RETENTION_JOB_INTERVAL_MINUTES', '360'))
 APP_RUNTIME_ENV = (os.environ.get('FLASK_ENV') or 'development').strip().lower()
@@ -170,6 +737,8 @@ app.config['SESSION_COOKIE_SAMESITE'] = os.environ.get('SESSION_COOKIE_SAMESITE'
 app.config['SESSION_COOKIE_SECURE'] = env_flag('SESSION_COOKIE_SECURE', DEFAULT_SECURE_COOKIE)
 app.config['PREFERRED_URL_SCHEME'] = 'https' if ENFORCE_HTTPS else 'http'
 app.config['MAX_CONTENT_LENGTH'] = MAX_RECEIPT_SIZE_BYTES
+app.config['TEMPLATES_AUTO_RELOAD'] = APP_DEBUG_MODE
+app.jinja_env.auto_reload = APP_DEBUG_MODE
 
 MAIL_SERVER = (os.environ.get('MAIL_SERVER') or '').strip()
 MAIL_PORT = int(os.environ.get('MAIL_PORT', '587'))
@@ -206,7 +775,14 @@ SUSPICIOUS_AUDIT_ACTIONS = (
 )
 AUDIT_ATTENDANCE_SCHEMA_READY = False
 PROJECT_GOVERNANCE_SCHEMA_READY = False
+USER_PROJECTS_SCHEMA_READY = False
 MESSAGING_SCHEMA_READY = False
+PRIVACY_REQUEST_SCHEMA_READY = False
+USER_SECURITY_SCHEMA_READY = False
+PASSWORD_HISTORY_SCHEMA_READY = False
+SECURITY_SETTINGS_SCHEMA_READY = False
+PASSWORD_HISTORY_SCHEMA_READY = False
+EXPENSE_ROUTING_SCHEMA_READY = False
 LAST_RETENTION_JOB_RUN_AT = None
 SENSITIVE_AUDIT_PATTERNS = [
     re.compile(r'(?i)(password|pass|token|secret|authorization|session)\s*[:=]\s*[^,;\s]+'),
@@ -575,6 +1151,276 @@ def notify_user_role_assignment(user_email, username, new_role):
     return send_email_notification(subject, body, [user_email], html_body=html_body)
 
 
+def generate_temporary_password():
+    """Generate a one-time password that satisfies validate_password rules."""
+    segment = secrets.token_hex(3).upper()
+    return f'Temp@{segment}a1'
+
+
+def user_must_change_password(user_row):
+    return bool((user_row or {}).get('must_change_password'))
+
+
+def notify_user_account_activated_with_credentials(user_email, username, temporary_password):
+    """Email the requester their activation credentials (temporary password)."""
+    if not user_email:
+        return False, 'User email not available'
+
+    subject = f'{SYSTEM_NAME}: Your account is active — sign-in details'
+    body, html_body = build_system_email(
+        subject=subject,
+        greeting=f"Hello {username or 'User'},",
+        intro_lines=[
+            f'Your {SYSTEM_NAME} registration has been approved and your account is now active.',
+            'Use the temporary password below for your first sign-in.',
+            'You will be required to choose a new personal password immediately after signing in.',
+        ],
+        detail_rows=[
+            ('Account Email', user_email),
+            ('Temporary Password', temporary_password),
+            ('First Sign-in', 'Use the temporary password, then set your own password'),
+        ],
+        action_label='Sign In Now',
+        action_url=resolve_system_destination_url('/login'),
+        footer_note=(
+            'Do not share this email. The temporary password is for one-time use. '
+            'If you did not request this account, contact your administrator immediately.'
+        ),
+    )
+    return send_email_notification(subject, body, [user_email], html_body=html_body)
+
+
+def notify_user_temporary_password_reset(user_email, username, temporary_password):
+    """Email a new administrator-assigned temporary password."""
+    if not user_email:
+        return False, 'User email not available'
+
+    subject = f'{SYSTEM_NAME}: Your password has been reset'
+    body, html_body = build_system_email(
+        subject=subject,
+        greeting=f"Hello {username or 'User'},",
+        intro_lines=[
+            'An administrator reset your account password.',
+            'Sign in with the temporary password below, then set a new personal password.',
+        ],
+        detail_rows=[
+            ('Account Email', user_email),
+            ('Temporary Password', temporary_password),
+        ],
+        action_label='Sign In',
+        action_url=resolve_system_destination_url('/login'),
+        footer_note='You must change this password on first sign-in. Do not forward this email.',
+    )
+    return send_email_notification(subject, body, [user_email], html_body=html_body)
+
+
+def assign_user_temporary_password(cursor, user_id):
+    """Set a new temporary password and require change on next login. Returns plaintext password."""
+    temp_password = generate_temporary_password()
+    hashed_password = hash_password(temp_password)
+    ensure_user_security_schema()
+    cursor.execute(
+        """
+        UPDATE users
+        SET password = %s,
+            must_change_password = 1,
+            password_changed_at = %s
+        WHERE id = %s
+        """,
+        (hashed_password, datetime.now(), user_id),
+    )
+    return temp_password
+
+
+def clear_user_must_change_password(cursor, user_id):
+    cursor.execute(
+        """
+        UPDATE users
+        SET must_change_password = 0,
+            password_changed_at = %s
+        WHERE id = %s
+        """,
+        (datetime.now(), user_id),
+    )
+
+
+def ensure_password_history_schema():
+    """Store prior password hashes for reuse prevention within the retention window."""
+    global PASSWORD_HISTORY_SCHEMA_READY
+    if PASSWORD_HISTORY_SCHEMA_READY:
+        return True
+
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS password_history (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                password_hash VARCHAR(255) NOT NULL,
+                recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_password_history_user (user_id),
+                INDEX idx_password_history_recorded (recorded_at),
+                CONSTRAINT fk_password_history_user
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            """
+        )
+        get_db_connection().commit()
+        PASSWORD_HISTORY_SCHEMA_READY = True
+        return True
+    except Exception as exc:
+        try:
+            get_db_connection().rollback()
+        except Exception:
+            pass
+        audit_logger.warning(f"Password history schema check failed: {exc}")
+        return False
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+def parse_password_changed_at(value):
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value
+    try:
+        return datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def get_password_expiry_datetime(user_row):
+    changed_at = parse_password_changed_at((user_row or {}).get('password_changed_at'))
+    if not changed_at:
+        return None
+    return changed_at + timedelta(days=get_effective_password_retention_days())
+
+
+def is_password_expired(user_row):
+    if user_must_change_password(user_row):
+        return False
+    expiry = get_password_expiry_datetime(user_row)
+    if not expiry:
+        return False
+    return datetime.now() >= expiry
+
+
+def record_password_history(cursor, user_id, password_hash):
+    if not password_hash or not ensure_password_history_schema():
+        return
+    cursor.execute(
+        """
+        INSERT INTO password_history (user_id, password_hash, recorded_at)
+        VALUES (%s, %s, %s)
+        """,
+        (user_id, password_hash, datetime.now()),
+    )
+
+
+def prune_password_history(cursor):
+    if not ensure_password_history_schema():
+        return
+    cutoff = datetime.now() - timedelta(days=get_effective_password_retention_days())
+    cursor.execute("DELETE FROM password_history WHERE recorded_at < %s", (cutoff,))
+
+
+def validate_password_not_in_history(user_id, new_password, current_password_hash=None):
+    """Reject passwords reused within the configured retention period (AUTH-08)."""
+    retention_days = get_effective_password_retention_days()
+    if current_password_hash and verify_password(current_password_hash, new_password):
+        return False, (
+            f'You cannot reuse your current password. Choose a new password '
+            f'(retention period: {retention_days} days).'
+        )
+
+    if not ensure_password_history_schema():
+        return True, ''
+
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        cutoff = datetime.now() - timedelta(days=retention_days)
+        cursor.execute(
+            """
+            SELECT password_hash
+            FROM password_history
+            WHERE user_id = %s AND recorded_at >= %s
+            ORDER BY recorded_at DESC
+            LIMIT 24
+            """,
+            (user_id, cutoff),
+        )
+        for row in cursor.fetchall():
+            if verify_password(row.get('password_hash'), new_password):
+                return False, (
+                    f'You cannot reuse a password from the last {retention_days} days. '
+                    'Please choose a different password.'
+                )
+    except Exception as exc:
+        audit_logger.warning(f"Password history validation failed: {exc}")
+    finally:
+        if cursor is not None:
+            cursor.close()
+    return True, ''
+
+
+def apply_user_password_change(cursor, user_id, new_plain_password):
+    """
+    Update password with history retention, expiry reset, and reuse checks.
+    Returns (success, error_message).
+    """
+    cursor.execute("SELECT password FROM users WHERE id = %s LIMIT 1", (user_id,))
+    row = cursor.fetchone() or {}
+    current_hash = row.get('password')
+    is_valid, message = validate_password_not_in_history(user_id, new_plain_password, current_hash)
+    if not is_valid:
+        return False, message
+
+    is_strong, strength_message = validate_password(new_plain_password)
+    if not is_strong:
+        return False, strength_message
+
+    new_hash = hash_password(new_plain_password)
+    if current_hash:
+        record_password_history(cursor, user_id, current_hash)
+    ensure_user_security_schema()
+    cursor.execute(
+        "UPDATE users SET password = %s, must_change_password = 0 WHERE id = %s",
+        (new_hash, user_id),
+    )
+    clear_user_must_change_password(cursor, user_id)
+    return True, ''
+
+
+def redirect_after_authentication(account):
+    """Send the user to mandatory password change or the dashboard."""
+    if user_must_change_password(account):
+        session['must_change_password'] = True
+        session['password_change_reason'] = 'required'
+        flash(
+            'Your account is active. Please set a new personal password before continuing.',
+            'info',
+        )
+        return redirect(url_for('required_password_change'))
+    if is_password_expired(account):
+        session['must_change_password'] = True
+        session['password_change_reason'] = 'expired'
+        flash(
+            f'Your password has reached the maximum retention period '
+            f'({get_effective_password_retention_days()} days). Please set a new password.',
+            'warning',
+        )
+        return redirect(url_for('required_password_change'))
+    session.pop('must_change_password', None)
+    session.pop('password_change_reason', None)
+    flash(f'Welcome back, {account.get("username") or "User"}!', 'success')
+    return redirect(url_for('dashboard'))
+
+
 def notify_user_account_status_change(user_email, username, is_active):
     if not user_email:
         return False, 'User email not available'
@@ -586,7 +1432,7 @@ def notify_user_account_status_change(user_email, username, is_active):
             greeting=f"Hello {username or 'User'},",
             intro_lines=[
                 f'Your {SYSTEM_NAME} account has been activated by an administrator.',
-                'You can now sign in and continue with expense activities.',
+                'Check your email for sign-in credentials if an administrator assigned a temporary password.',
             ],
             detail_rows=[('Account Status', 'Active')],
             action_label='Sign In to System',
@@ -651,6 +1497,21 @@ def decode_password_reset_token(token):
     return payload, ''
 
 
+def mask_email_address(email):
+    """Mask an email for display on recovery screens (e.g. s***n@domain.com)."""
+    normalized = str(email or '').strip().lower()
+    if '@' not in normalized:
+        return 'your registered address'
+    local, domain = normalized.split('@', 1)
+    if len(local) <= 1:
+        masked_local = '*'
+    elif len(local) == 2:
+        masked_local = f'{local[0]}*'
+    else:
+        masked_local = f'{local[0]}{"*" * min(4, len(local) - 2)}{local[-1]}'
+    return f'{masked_local}@{domain}'
+
+
 def notify_user_password_reset_link(user_email, username, reset_url):
     if not user_email:
         return False, 'User email not available'
@@ -674,6 +1535,35 @@ def notify_user_password_reset_link(user_email, username, reset_url):
         action_label='Reset Password',
         action_url=reset_link,
         footer_note='If you did not request this, you can ignore this email and your current password will remain unchanged.',
+    )
+    return send_email_notification(subject, body, [user_email], html_body=html_body)
+
+
+def is_privileged_role(role):
+    return normalize_role(role) in PRIVILEGED_ROLES
+
+
+def generate_mfa_code():
+    return f"{secrets.randbelow(1000000):06d}"
+
+
+def notify_user_mfa_code(user_email, username, mfa_code):
+    if not user_email:
+        return False, 'User email not available'
+
+    subject = f'{SYSTEM_NAME}: Your sign-in verification code'
+    body, html_body = build_system_email(
+        subject=subject,
+        greeting=f"Hello {username or 'User'},",
+        intro_lines=[
+            f'Use the following verification code to complete your sign-in to {SYSTEM_NAME}.',
+            f'This code expires in {MFA_TOKEN_MINUTES} minutes.',
+        ],
+        detail_rows=[
+            ('Verification Code', mfa_code),
+            ('Validity Window', f'{MFA_TOKEN_MINUTES} minutes'),
+        ],
+        footer_note='If you did not try to sign in, ignore this email and contact your administrator immediately.',
     )
     return send_email_notification(subject, body, [user_email], html_body=html_body)
 
@@ -728,6 +1618,9 @@ def encrypt_sensitive_value(value):
     plain_text = str(value).strip()
     if not plain_text:
         return None
+
+    if not is_encryption_enabled():
+        return plain_text
 
     if plain_text.startswith(ENCRYPTED_FIELD_PREFIX):
         return plain_text
@@ -949,7 +1842,7 @@ def inject_role_helpers():
     unread_chat_count = 0
     unread_announcement_count = 0
 
-    if session.get('loggedin') and current_role in ['administrator', 'audit_officer']:
+    if session.get('loggedin') and current_role in ['administrator']:
         cursor = None
         try:
             cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
@@ -1035,7 +1928,7 @@ def inject_role_helpers():
         'role_label': role_label,
         'has_role': has_role,
         'csrf_token': generate_csrf_token,
-        'finance_approval_threshold': FINANCE_APPROVAL_THRESHOLD,
+        'finance_approval_threshold': get_effective_finance_approval_threshold(),
         'suspicious_alert_count': suspicious_alert_count,
         'has_suspicious_activity': suspicious_alert_count > 0,
         'unread_chat_count': unread_chat_count,
@@ -1252,6 +2145,8 @@ def ensure_project_governance_schema():
             )
 
         if _schema_table_exists(cursor, 'projects'):
+            if not _schema_column_exists(cursor, 'projects', 'manager_id'):
+                cursor.execute("ALTER TABLE projects ADD COLUMN manager_id INT NULL")
             if not _schema_column_exists(cursor, 'projects', 'category_id'):
                 cursor.execute("ALTER TABLE projects ADD COLUMN category_id INT NULL")
             if not _schema_column_exists(cursor, 'projects', 'start_date'):
@@ -1260,10 +2155,14 @@ def ensure_project_governance_schema():
                 cursor.execute("ALTER TABLE projects ADD COLUMN end_date DATE NULL")
             if not _schema_column_exists(cursor, 'projects', 'created_by'):
                 cursor.execute("ALTER TABLE projects ADD COLUMN created_by INT NULL")
+            if not _schema_column_exists(cursor, 'projects', 'branch_id'):
+                cursor.execute("ALTER TABLE projects ADD COLUMN branch_id INT NULL")
             if not _schema_index_exists(cursor, 'projects', 'idx_project_category'):
                 cursor.execute("ALTER TABLE projects ADD INDEX idx_project_category (category_id)")
             if not _schema_index_exists(cursor, 'projects', 'idx_project_window'):
                 cursor.execute("ALTER TABLE projects ADD INDEX idx_project_window (start_date, end_date)")
+            if not _schema_index_exists(cursor, 'projects', 'idx_project_branch'):
+                cursor.execute("ALTER TABLE projects ADD INDEX idx_project_branch (branch_id)")
             if not _schema_fk_for_column_exists(cursor, 'projects', 'category_id', 'expense_categories'):
                 cursor.execute(
                     """
@@ -1272,12 +2171,83 @@ def ensure_project_governance_schema():
                     FOREIGN KEY (category_id) REFERENCES expense_categories(id) ON DELETE SET NULL
                     """
                 )
+            if _schema_table_exists(cursor, 'branches') and not _schema_fk_for_column_exists(cursor, 'projects', 'branch_id', 'branches'):
+                cursor.execute(
+                    """
+                    ALTER TABLE projects
+                    ADD CONSTRAINT fk_projects_branch
+                    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL
+                    """
+                )
             if _schema_table_exists(cursor, 'users') and not _schema_fk_for_column_exists(cursor, 'projects', 'created_by', 'users'):
                 cursor.execute(
                     """
                     ALTER TABLE projects
                     ADD CONSTRAINT fk_projects_created_by
                     FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+                    """
+                )
+
+            # Backfill missing project managers using category, department, or creator.
+            cursor.execute(
+                """
+                UPDATE projects p
+                LEFT JOIN expense_categories c ON c.id = p.category_id
+                LEFT JOIN users uc ON uc.id = c.line_manager_id
+                SET p.manager_id = c.line_manager_id
+                WHERE p.manager_id IS NULL
+                  AND c.line_manager_id IS NOT NULL
+                  AND uc.is_active = TRUE
+                  AND uc.role IN ('line_manager', 'manager')
+                """
+            )
+
+            cursor.execute(
+                """
+                UPDATE projects p
+                LEFT JOIN departments d ON d.id = p.department_id
+                LEFT JOIN users ud ON ud.id = d.manager_id
+                SET p.manager_id = d.manager_id
+                WHERE p.manager_id IS NULL
+                  AND d.manager_id IS NOT NULL
+                  AND ud.is_active = TRUE
+                  AND ud.role IN ('line_manager', 'manager')
+                """
+            )
+
+            cursor.execute(
+                """
+                UPDATE projects p
+                LEFT JOIN users u ON u.id = p.created_by
+                SET p.manager_id = p.created_by
+                WHERE p.manager_id IS NULL
+                  AND u.is_active = TRUE
+                  AND u.role IN ('line_manager', 'manager')
+                """
+            )
+        if _schema_table_exists(cursor, 'users'):
+            if not _schema_column_exists(cursor, 'users', 'project_id'):
+                cursor.execute("ALTER TABLE users ADD COLUMN project_id INT NULL")
+            if not _schema_column_exists(cursor, 'users', 'line_manager_id'):
+                cursor.execute("ALTER TABLE users ADD COLUMN line_manager_id INT NULL")
+            if not _schema_index_exists(cursor, 'users', 'idx_users_project_id'):
+                cursor.execute("ALTER TABLE users ADD INDEX idx_users_project_id (project_id)")
+            if not _schema_index_exists(cursor, 'users', 'idx_users_line_manager_id'):
+                cursor.execute("ALTER TABLE users ADD INDEX idx_users_line_manager_id (line_manager_id)")
+            if _schema_table_exists(cursor, 'projects') and not _schema_fk_for_column_exists(cursor, 'users', 'project_id', 'projects'):
+                cursor.execute(
+                    """
+                    ALTER TABLE users
+                    ADD CONSTRAINT fk_users_project
+                    FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+                    """
+                )
+            if not _schema_fk_for_column_exists(cursor, 'users', 'line_manager_id', 'users'):
+                cursor.execute(
+                    """
+                    ALTER TABLE users
+                    ADD CONSTRAINT fk_users_line_manager
+                    FOREIGN KEY (line_manager_id) REFERENCES users(id) ON DELETE SET NULL
                     """
                 )
 
@@ -1307,6 +2277,7 @@ def ensure_project_governance_schema():
 
         get_db_connection().commit()
         PROJECT_GOVERNANCE_SCHEMA_READY = True
+        ensure_user_projects_schema()
         return True
     except Exception as exc:
         try:
@@ -1315,6 +2286,208 @@ def ensure_project_governance_schema():
             pass
         audit_logger.warning(f"Project governance schema check failed: {exc}")
         return False
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+def ensure_user_projects_schema():
+    """Many-to-many assignment of employees to projects for expense routing."""
+    global USER_PROJECTS_SCHEMA_READY
+    if USER_PROJECTS_SCHEMA_READY:
+        return True
+
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_projects (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                project_id INT NOT NULL,
+                assigned_by INT NULL,
+                assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_user_project (user_id, project_id),
+                INDEX idx_user_projects_user (user_id),
+                INDEX idx_user_projects_project (project_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            """
+        )
+        if _schema_table_exists(cursor, 'users') and not _schema_fk_for_column_exists(cursor, 'user_projects', 'user_id', 'users'):
+            cursor.execute(
+                """
+                ALTER TABLE user_projects
+                ADD CONSTRAINT fk_user_projects_user
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                """
+            )
+        if _schema_table_exists(cursor, 'projects') and not _schema_fk_for_column_exists(cursor, 'user_projects', 'project_id', 'projects'):
+            cursor.execute(
+                """
+                ALTER TABLE user_projects
+                ADD CONSTRAINT fk_user_projects_project
+                FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+                """
+            )
+        if _schema_table_exists(cursor, 'users') and not _schema_fk_for_column_exists(cursor, 'user_projects', 'assigned_by', 'users'):
+            cursor.execute(
+                """
+                ALTER TABLE user_projects
+                ADD CONSTRAINT fk_user_projects_assigned_by
+                FOREIGN KEY (assigned_by) REFERENCES users(id) ON DELETE SET NULL
+                """
+            )
+
+        cursor.execute(
+            """
+            INSERT IGNORE INTO user_projects (user_id, project_id)
+            SELECT id, project_id
+            FROM users
+            WHERE project_id IS NOT NULL
+            """
+        )
+        get_db_connection().commit()
+        USER_PROJECTS_SCHEMA_READY = True
+        return True
+    except Exception as exc:
+        try:
+            get_db_connection().rollback()
+        except Exception:
+            pass
+        audit_logger.warning(f"User projects schema check failed: {exc}")
+        return False
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+def get_user_project_ids(user_id):
+    ensure_user_projects_schema()
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        cursor.execute(
+            "SELECT project_id FROM user_projects WHERE user_id = %s ORDER BY project_id",
+            (user_id,),
+        )
+        return [int(row.get('project_id') or 0) for row in cursor.fetchall() if int(row.get('project_id') or 0) > 0]
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+def user_can_access_project(user_id, project_id):
+    if not project_id:
+        return True
+    return int(project_id) in get_user_project_ids(user_id)
+
+
+def fetch_assigned_projects_for_user(user_id):
+    ensure_user_projects_schema()
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        cursor.execute(
+            """
+            SELECT p.id,
+                   p.project_name,
+                   p.start_date,
+                   p.end_date,
+                   p.category_id,
+                   p.manager_id,
+                   COALESCE(c.category_name, 'Unspecified') AS category_name,
+                   TRIM(CONCAT(COALESCE(m.username, ''), ' ', COALESCE(m.surname, ''))) AS manager_display
+            FROM user_projects up
+            JOIN projects p ON p.id = up.project_id
+            LEFT JOIN expense_categories c ON c.id = p.category_id
+            LEFT JOIN users m ON m.id = p.manager_id AND m.is_active = TRUE
+            WHERE up.user_id = %s
+              AND p.status = 'active'
+            ORDER BY p.project_name ASC
+            """,
+            (user_id,),
+        )
+        rows = cursor.fetchall()
+        for row in rows:
+            display = (row.get('manager_display') or '').strip()
+            row['manager_display'] = display or 'Not assigned'
+        return rows
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+def replace_user_project_assignments(user_id, project_ids, assigned_by=None):
+    ensure_user_projects_schema()
+    clean_ids = []
+    for raw in project_ids or []:
+        try:
+            pid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if pid > 0 and pid not in clean_ids:
+            clean_ids.append(pid)
+
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        if clean_ids:
+            placeholders = ', '.join(['%s'] * len(clean_ids))
+            cursor.execute(
+                f"SELECT id FROM projects WHERE id IN ({placeholders}) AND status = 'active'",
+                tuple(clean_ids),
+            )
+            valid_ids = [int(row.get('id') or 0) for row in cursor.fetchall()]
+        else:
+            valid_ids = []
+
+        cursor.execute("DELETE FROM user_projects WHERE user_id = %s", (user_id,))
+        for project_id in valid_ids:
+            cursor.execute(
+                """
+                INSERT INTO user_projects (user_id, project_id, assigned_by)
+                VALUES (%s, %s, %s)
+                """,
+                (user_id, project_id, assigned_by),
+            )
+
+        primary_project_id = valid_ids[0] if valid_ids else None
+        cursor.execute("UPDATE users SET project_id = %s WHERE id = %s", (primary_project_id, user_id))
+        get_db_connection().commit()
+        return valid_ids
+    except Exception:
+        try:
+            get_db_connection().rollback()
+        except Exception:
+            pass
+        raise
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+def get_project_manager_label(project_id):
+    if not project_id:
+        return None
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        cursor.execute(
+            """
+            SELECT id, username, surname, email
+            FROM users
+            WHERE id = (SELECT manager_id FROM projects WHERE id = %s LIMIT 1)
+              AND is_active = TRUE
+            LIMIT 1
+            """,
+            (project_id,),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        name = ' '.join(filter(None, [row.get('username'), row.get('surname')])).strip()
+        return name or row.get('email')
     finally:
         if cursor is not None:
             cursor.close()
@@ -1555,6 +2728,231 @@ def ensure_messaging_schema():
             cursor.close()
 
 
+def ensure_privacy_request_schema():
+    """Ensure privacy request tracking table exists."""
+    global PRIVACY_REQUEST_SCHEMA_READY
+    if PRIVACY_REQUEST_SCHEMA_READY:
+        return True
+
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS privacy_requests (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                request_type ENUM('export', 'delete') NOT NULL,
+                status ENUM('submitted', 'in_progress', 'completed', 'rejected') DEFAULT 'submitted',
+                note VARCHAR(255) NULL,
+                requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                completed_at TIMESTAMP NULL,
+                INDEX idx_privacy_requests_user (user_id),
+                INDEX idx_privacy_requests_status (status),
+                INDEX idx_privacy_requests_type (request_type),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            """
+        )
+
+        if not _schema_column_exists(cursor, 'privacy_requests', 'note'):
+            cursor.execute("ALTER TABLE privacy_requests ADD COLUMN note VARCHAR(255) NULL")
+        if not _schema_column_exists(cursor, 'privacy_requests', 'completed_at'):
+            cursor.execute("ALTER TABLE privacy_requests ADD COLUMN completed_at TIMESTAMP NULL")
+        if not _schema_index_exists(cursor, 'privacy_requests', 'idx_privacy_requests_user'):
+            cursor.execute("ALTER TABLE privacy_requests ADD INDEX idx_privacy_requests_user (user_id)")
+        if not _schema_index_exists(cursor, 'privacy_requests', 'idx_privacy_requests_status'):
+            cursor.execute("ALTER TABLE privacy_requests ADD INDEX idx_privacy_requests_status (status)")
+        if not _schema_index_exists(cursor, 'privacy_requests', 'idx_privacy_requests_type'):
+            cursor.execute("ALTER TABLE privacy_requests ADD INDEX idx_privacy_requests_type (request_type)")
+        if _schema_table_exists(cursor, 'users') and not _schema_fk_for_column_exists(cursor, 'privacy_requests', 'user_id', 'users'):
+            cursor.execute(
+                """
+                ALTER TABLE privacy_requests
+                ADD CONSTRAINT fk_privacy_requests_user
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                """
+            )
+
+        get_db_connection().commit()
+        PRIVACY_REQUEST_SCHEMA_READY = True
+        return True
+    except Exception as exc:
+        try:
+            get_db_connection().rollback()
+        except Exception:
+            pass
+        audit_logger.warning(f"Privacy request schema check failed: {exc}")
+        return False
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+def ensure_expense_routing_schema():
+    """Ensure expenses can be routed to a specific line manager."""
+    global EXPENSE_ROUTING_SCHEMA_READY
+    if EXPENSE_ROUTING_SCHEMA_READY:
+        return True
+
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        if _schema_table_exists(cursor, 'expenses'):
+            if not _schema_column_exists(cursor, 'expenses', 'line_manager_id'):
+                cursor.execute("ALTER TABLE expenses ADD COLUMN line_manager_id INT NULL AFTER project_id")
+            if not _schema_index_exists(cursor, 'expenses', 'idx_line_manager_id'):
+                cursor.execute("ALTER TABLE expenses ADD INDEX idx_line_manager_id (line_manager_id)")
+            if _schema_table_exists(cursor, 'users') and not _schema_fk_for_column_exists(cursor, 'expenses', 'line_manager_id', 'users'):
+                cursor.execute(
+                    """
+                    ALTER TABLE expenses
+                    ADD CONSTRAINT fk_expenses_line_manager
+                    FOREIGN KEY (line_manager_id) REFERENCES users(id) ON DELETE SET NULL
+                    """
+                )
+
+            cursor.execute(
+                """
+                UPDATE expenses e
+                LEFT JOIN users u ON u.id = e.user_id
+                LEFT JOIN projects p ON p.id = e.project_id
+                LEFT JOIN expense_categories c ON c.category_name = e.category
+                SET e.line_manager_id = CASE
+                    WHEN e.project_id IS NOT NULL THEN p.manager_id
+                    ELSE COALESCE(c.line_manager_id, u.line_manager_id)
+                END
+                WHERE e.line_manager_id IS NULL
+                """
+            )
+
+        EXPENSE_ROUTING_SCHEMA_READY = True
+        return True
+    except Exception as exc:
+        logging.getLogger('audit').warning(f'Expense routing schema setup failed: {exc}')
+        return False
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+def resolve_expense_line_manager(user_id, department, project_id, category_name, category_id):
+    """Resolve the most specific line manager for an expense."""
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        if project_id:
+            cursor.execute("SELECT manager_id FROM projects WHERE id = %s LIMIT 1", (project_id,))
+            project_row = cursor.fetchone() or {}
+            candidate_id = int(project_row.get('manager_id') or 0)
+            return candidate_id or None
+
+        cursor.execute("SELECT line_manager_id FROM users WHERE id = %s LIMIT 1", (user_id,))
+        user_row = cursor.fetchone() or {}
+        candidate_id = int(user_row.get('line_manager_id') or 0)
+        if candidate_id:
+            return candidate_id
+
+        if category_id:
+            cursor.execute("SELECT line_manager_id FROM expense_categories WHERE id = %s LIMIT 1", (category_id,))
+            category_row = cursor.fetchone() or {}
+            candidate_id = int(category_row.get('line_manager_id') or 0)
+            if candidate_id:
+                return candidate_id
+
+        if department:
+            cursor.execute(
+                """
+                SELECT id
+                FROM users
+                WHERE role IN ('line_manager', 'manager')
+                  AND is_active = TRUE
+                  AND department = %s
+                ORDER BY id ASC
+                LIMIT 1
+                """,
+                (department,),
+            )
+            fallback_row = cursor.fetchone() or {}
+            candidate_id = int(fallback_row.get('id') or 0)
+            if candidate_id:
+                return candidate_id
+
+        return None
+    except Exception as exc:
+        logging.getLogger('audit').warning(f'Could not resolve expense line manager: {exc}')
+        return None
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+def notify_line_manager_expense_submitted(manager_email, manager_name, expense_details):
+    if not manager_email:
+        return False, 'Manager email not available'
+
+    subject = f"{SYSTEM_NAME}: New expense request awaiting review"
+    body, html_body = build_system_email(
+        subject=subject,
+        greeting=f"Hello {manager_name or 'Manager'},",
+        intro_lines=[
+            'A new expense request has been submitted and routed to you for review.',
+            'Please open the expense record below to approve or reject it.',
+        ],
+        detail_rows=[
+            ('Title', expense_details.get('title') or '—'),
+            ('Amount', f"${float(expense_details.get('amount') or 0):.2f}"),
+            ('Employee', expense_details.get('employee_name') or '—'),
+            ('Department', expense_details.get('department') or '—'),
+            ('Project', expense_details.get('project_name') or 'Unassigned'),
+            ('Category', expense_details.get('category') or '—'),
+        ],
+        action_label='Review Expense',
+        action_url=resolve_system_destination_url(f"/expenses/{expense_details.get('expense_id')}") if expense_details.get('expense_id') else resolve_system_destination_url('/expenses'),
+        footer_note='If this request is not yours to review, contact an administrator to correct the routing assignment.',
+    )
+    return send_email_notification(subject, body, [manager_email], html_body=html_body)
+
+
+def ensure_user_security_schema():
+    """Ensure user security tracking columns exist."""
+    global USER_SECURITY_SCHEMA_READY
+    if USER_SECURITY_SCHEMA_READY:
+        return True
+
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        if not _schema_column_exists(cursor, 'users', 'password_changed_at'):
+            cursor.execute("ALTER TABLE users ADD COLUMN password_changed_at TIMESTAMP NULL")
+        if not _schema_column_exists(cursor, 'users', 'must_change_password'):
+            cursor.execute(
+                "ALTER TABLE users ADD COLUMN must_change_password TINYINT(1) NOT NULL DEFAULT 0"
+            )
+
+        cursor.execute(
+            """
+            UPDATE users
+            SET password_changed_at = COALESCE(last_login, updated_at, created_at)
+            WHERE password_changed_at IS NULL
+            """
+        )
+
+        get_db_connection().commit()
+        USER_SECURITY_SCHEMA_READY = True
+        return True
+    except Exception as exc:
+        try:
+            get_db_connection().rollback()
+        except Exception:
+            pass
+        audit_logger.warning(f"User security schema check failed: {exc}")
+        return False
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
 def run_data_retention_job():
     """Archive old audit data and prune expired telemetry records."""
     global LAST_RETENTION_JOB_RUN_AT
@@ -1588,7 +2986,7 @@ def run_data_retention_job():
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         """)
 
-        audit_cutoff = now - timedelta(days=AUDIT_LOG_RETENTION_DAYS)
+        audit_cutoff = now - timedelta(days=get_effective_audit_log_retention_days())
         attendance_ready = ensure_audit_attendance_schema()
         if attendance_ready:
             cursor.execute(
@@ -1636,6 +3034,7 @@ def run_data_retention_job():
             """,
             (session_cutoff, session_cutoff),
         )
+        prune_password_history(cursor)
         get_db_connection().commit()
     except Exception as exc:
         try:
@@ -1665,7 +3064,7 @@ def create_session_record(user_id):
     session_token = uuid4().hex
     token_digest = session_token_digest(session_token)
     session_id = uuid4().hex
-    expires_at = datetime.now() + timedelta(minutes=DEFAULT_SESSION_TIMEOUT_MINUTES)
+    expires_at = datetime.now() + timedelta(minutes=get_effective_session_timeout_minutes())
     cursor = None
     try:
         cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
@@ -1717,11 +3116,27 @@ def close_fallback_connection(exception):
 
 # Configure logging for audit trails with daily rotation.
 audit_logger = logging.getLogger('audit')
+class SafeTimedRotatingFileHandler(TimedRotatingFileHandler):
+    """TimedRotatingFileHandler that swallows PermissionError on rollover (Windows file locks).
+
+    On Windows a concurrent process (editor, antivirus, etc.) can lock the file and cause
+    rename() to fail during rollover. This subclass logs a warning and skips the rollover
+    instead of raising an exception that could crash request handling.
+    """
+    def doRollover(self):
+        try:
+            super().doRollover()
+        except PermissionError as exc:
+            logging.getLogger(__name__).warning(f"Audit log rollover skipped due to PermissionError: {exc}")
+        except OSError as exc:
+            # On some systems other OS errors may occur; log and continue.
+            logging.getLogger(__name__).warning(f"Audit log rollover failed but will be ignored: {exc}")
+
 if not audit_logger.handlers:
     audit_logger.setLevel(logging.INFO)
     audit_log_file = os.environ.get('AUDIT_LOG_FILE', os.path.join(app.root_path, 'audit.log'))
     backup_days = int(os.environ.get('AUDIT_LOG_BACKUP_DAYS', '30'))
-    rotating_handler = TimedRotatingFileHandler(
+    rotating_handler = SafeTimedRotatingFileHandler(
         audit_log_file,
         when='midnight',
         backupCount=backup_days,
@@ -1776,6 +3191,9 @@ def redact_sensitive_log_details(details):
 
 def audit_log(action, resource, details=''):
     """Log all user actions for audit trail"""
+    if not is_audit_logging_enabled():
+        return
+
     username = session.get('username', 'unknown')
     raw_user_id = session.get('id')
     user_id = None
@@ -1824,8 +3242,9 @@ def validate_email(email):
 
 def validate_password(password):
     """Validate password strength"""
-    if len(password) < 8:
-        return False, "Password must be at least 8 characters"
+    min_length = get_effective_password_min_length()
+    if len(password) < min_length:
+        return False, f"Password must be at least {min_length} characters"
     if not re.search(r'[A-Z]', password):
         return False, "Password must contain at least one uppercase letter"
     if not re.search(r'[a-z]', password):
@@ -1898,7 +3317,7 @@ def is_login_temporarily_locked(email):
         failed_attempts = int(result.get('failed_attempts') or 0)
         latest_attempt = result.get('latest_attempt')
 
-        return failed_attempts >= MAX_LOGIN_ATTEMPTS and latest_attempt and latest_attempt >= lockout_start
+        return failed_attempts >= get_effective_max_login_attempts() and latest_attempt and latest_attempt >= lockout_start
     except Exception as exc:
         audit_logger.warning(f"Login lockout check failed: {exc}")
         return False
@@ -1931,6 +3350,47 @@ def record_consent(user_id, consent_type, given=True):
     finally:
         if cursor is not None:
             cursor.close()
+
+
+def log_data_access(accessing_user_id, resource_type, resource_id=None, purpose=''):
+    cursor = None
+    try:
+        safe_purpose = (purpose or '')[:255]
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        cursor.execute(
+            """
+            INSERT INTO data_access_logs (accessing_user_id, accessed_resource_type, accessed_resource_id, purpose, timestamp)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                accessing_user_id,
+                resource_type,
+                resource_id,
+                safe_purpose,
+                datetime.now(),
+            ),
+        )
+        get_db_connection().commit()
+    except Exception as exc:
+        audit_logger.warning(f"Data access log insert failed: {exc}")
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+def _serialize_export_value(value):
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    return value
+
+
+def _serialize_export_rows(rows):
+    return [
+        {key: _serialize_export_value(value) for key, value in row.items()}
+        for row in rows
+    ]
 
 
 @app.before_request
@@ -1999,6 +3459,8 @@ def apply_security_headers(response):
     if request_uses_secure_transport():
         response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
 
+    response.headers.pop('Server', None)
+
     return response
 
 # ============================================================================
@@ -2023,7 +3485,9 @@ def register():
         email = sanitize_input(request.form.get('email'))
         phone_number = sanitize_input(request.form.get('phone_number'))
         department = sanitize_input(request.form.get('department'))
-        branch = sanitize_input(request.form.get('branch')) or 'Head Office'
+        branch = sanitize_input(request.form.get('branch'))
+        line_manager_id_raw = (request.form.get('line_manager_id') or '').strip()
+        line_manager_id = int(line_manager_id_raw) if line_manager_id_raw.isdigit() else None
         consent_given = request.form.get('agree') == 'on'
         
         # Validation
@@ -2047,26 +3511,66 @@ def register():
 
                 if account:
                     msg = 'Email already exists!'
+                elif line_manager_id is not None:
+                    cursor.execute(
+                        """
+                        SELECT id, role, is_active
+                        FROM users
+                        WHERE id = %s
+                        """,
+                        (line_manager_id,),
+                    )
+                    manager = cursor.fetchone()
+                    if not manager or not manager.get('is_active') or normalize_role(manager.get('role')) not in {
+                        'line_manager',
+                        'finance_manager',
+                        'administrator',
+                    }:
+                        msg = 'Selected line manager is not available.'
                 else:
                     hashed_password = hash_password(password)
                     encrypted_phone = encrypt_sensitive_value(phone_number)
-                    cursor.execute("""
-                        INSERT INTO users
-                        (username, surname, email, password, role, department, branch, phone_number, status, is_active, created_at)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """, (
+                    security_schema_ready = ensure_user_security_schema()
+                    user_columns = [
+                        'username',
+                        'surname',
+                        'email',
+                        'password',
+                        'role',
+                        'department',
+                        'branch',
+                        'phone_number',
+                        'line_manager_id',
+                        'status',
+                        'is_active',
+                        'created_at',
+                    ]
+                    user_values = [
                         username,
                         surname or None,
                         email,
                         hashed_password,
                         'employee',
                         department or None,
-                        branch,
+                        branch or None,
                         encrypted_phone,
+                        line_manager_id,
                         'inactive',
                         False,
-                        datetime.now()
-                    ))
+                        datetime.now(),
+                    ]
+                    if security_schema_ready:
+                        user_columns.append('password_changed_at')
+                        user_values.append(datetime.now())
+
+                    placeholders = ', '.join(['%s'] * len(user_values))
+                    cursor.execute(
+                        f"""
+                        INSERT INTO users ({', '.join(user_columns)})
+                        VALUES ({placeholders})
+                        """,
+                        tuple(user_values),
+                    )
                     get_db_connection().commit()
 
                     user_id = cursor.lastrowid
@@ -2081,7 +3585,10 @@ def register():
                         branch=branch,
                     )
 
-                    msg = 'Registration submitted. Please wait for administrator activation before login.'
+                    msg = (
+                        'Registration submitted. When an administrator activates your account, '
+                        'sign-in details will be emailed to you. You must set a new password on first login.'
+                    )
                     flash(msg, 'success')
                     return redirect(url_for('login'))
             except Exception as exc:
@@ -2095,48 +3602,108 @@ def register():
                 if cursor is not None:
                     cursor.close()
     
-    return render_template('register.html', msg=msg)
+    departments = []
+    branches = []
+    managers = []
+    lookup_cursor = None
+    try:
+        ensure_project_governance_schema()
+        lookup_cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        lookup_cursor.execute(
+            "SELECT department_name FROM departments WHERE status = 'active' ORDER BY department_name"
+        )
+        departments = lookup_cursor.fetchall()
+        lookup_cursor.execute(
+            "SELECT branch_name FROM branches WHERE status = 'active' ORDER BY branch_name"
+        )
+        branches = lookup_cursor.fetchall()
+        lookup_cursor.execute(
+            """
+            SELECT id, username, surname, role
+            FROM users
+            WHERE role IN ('line_manager', 'finance_manager', 'administrator')
+              AND is_active = TRUE
+            ORDER BY username
+            """
+        )
+        managers = lookup_cursor.fetchall()
+    except Exception as exc:
+        audit_logger.warning(f'Registration dropdown query failed: {exc}')
+    finally:
+        if lookup_cursor is not None:
+            lookup_cursor.close()
+
+    return render_template(
+        'register.html',
+        msg=msg,
+        departments=departments,
+        branches=branches,
+        managers=managers,
+    )
 
 
 @app.route('/forgot-password', methods=['GET', 'POST'])
 def forgot_password():
     """Request a signed, time-limited password reset link."""
     msg = ''
+    reset_link_minutes = PASSWORD_RESET_TOKEN_MINUTES
+
     if request.method == 'POST':
         email = sanitize_input(request.form.get('email') or '').lower()
-        generic_message = 'If an account with that email exists, a password reset link has been sent.'
+        if not validate_email(email):
+            msg = 'Enter a valid email address.'
+        else:
+            cursor = None
+            try:
+                cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+                cursor.execute(
+                    """
+                    SELECT id, username, email, password, is_active
+                    FROM users
+                    WHERE email = %s
+                    LIMIT 1
+                    """,
+                    (email,),
+                )
+                account = cursor.fetchone()
 
-        cursor = None
-        try:
-            cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
-            cursor.execute(
-                """
-                SELECT id, username, email, password
-                FROM users
-                WHERE email = %s
-                LIMIT 1
-                """,
-                (email,),
-            )
-            account = cursor.fetchone()
+                if account and account.get('is_active'):
+                    token = generate_password_reset_token(account)
+                    reset_url = url_for('reset_password_with_token', token=token, _external=True)
+                    notify_user_password_reset_link(
+                        account.get('email'),
+                        account.get('username'),
+                        reset_url,
+                    )
+                    audit_log('PASSWORD_RESET_REQUEST', 'user_account', f'Password reset link requested for {email}')
+                elif account and not account.get('is_active'):
+                    audit_log(
+                        'PASSWORD_RESET_REQUEST',
+                        'user_account',
+                        f'Password reset requested for inactive account: {email}',
+                    )
+                else:
+                    audit_log(
+                        'PASSWORD_RESET_REQUEST',
+                        'user_account',
+                        f'Password reset requested for unknown email: {email}',
+                    )
+            except Exception as exc:
+                audit_logger.warning(f"Password reset request handling failed: {exc}")
+            finally:
+                if cursor is not None:
+                    cursor.close()
 
-            if account and validate_email(email):
-                token = generate_password_reset_token(account)
-                reset_url = url_for('reset_password_with_token', token=token, _external=True)
-                notify_user_password_reset_link(account.get('email'), account.get('username'), reset_url)
-                audit_log('PASSWORD_RESET_REQUEST', 'user_account', f'Password reset link requested for {email}')
-            else:
-                audit_log('PASSWORD_RESET_REQUEST', 'user_account', f'Password reset requested for unknown email: {email}')
-        except Exception as exc:
-            audit_logger.warning(f"Password reset request handling failed: {exc}")
-        finally:
-            if cursor is not None:
-                cursor.close()
+            if not msg:
+                return redirect(url_for('forgot_password', sent='1'))
 
-        flash(generic_message, 'info')
-        return redirect(url_for('login'))
-
-    return render_template('forgot_password.html', msg=msg)
+    request_sent = request.args.get('sent') == '1'
+    return render_template(
+        'forgot_password.html',
+        msg=msg,
+        request_sent=request_sent,
+        reset_link_minutes=reset_link_minutes,
+    )
 
 
 @app.route('/reset-password/<token>', methods=['GET', 'POST'])
@@ -2178,18 +3745,26 @@ def reset_password_with_token(token):
         new_password = request.form.get('password') or ''
         confirm_password = request.form.get('confirm_password') or ''
 
+        reset_context = {
+            'token': token,
+            'msg': '',
+            'masked_email': mask_email_address(email),
+            'username': account.get('username') or 'User',
+            'password_min_length': get_effective_password_min_length(),
+            'reset_link_minutes': PASSWORD_RESET_TOKEN_MINUTES,
+        }
+
         if new_password != confirm_password:
             cursor.close()
-            return render_template('reset_password.html', token=token, msg='Passwords do not match.')
-
-        is_strong, message = validate_password(new_password)
-        if not is_strong:
-            cursor.close()
-            return render_template('reset_password.html', token=token, msg=message)
+            reset_context['msg'] = 'Passwords do not match.'
+            return render_template('reset_password.html', **reset_context)
 
         try:
-            hashed_password = hash_password(new_password)
-            cursor.execute("UPDATE users SET password = %s WHERE id = %s", (hashed_password, user_id))
+            success, message = apply_user_password_change(cursor, user_id, new_password)
+            if not success:
+                cursor.close()
+                reset_context['msg'] = message
+                return render_template('reset_password.html', **reset_context)
             cursor.execute(
                 """
                 UPDATE user_sessions
@@ -2198,6 +3773,7 @@ def reset_password_with_token(token):
                 """,
                 (datetime.now(), user_id),
             )
+            prune_password_history(cursor)
             get_db_connection().commit()
             audit_log('PASSWORD_RESET', 'user_account', f"Password reset completed for user {account.get('username')} ({user_id})")
             flash('Your password has been reset successfully. Please sign in.', 'success')
@@ -2210,10 +3786,19 @@ def reset_password_with_token(token):
                 pass
             audit_logger.error(f"Password reset update failed: {exc}")
             cursor.close()
-            return render_template('reset_password.html', token=token, msg='Unable to reset password right now. Please try again.')
+            reset_context['msg'] = 'Unable to reset password right now. Please try again.'
+            return render_template('reset_password.html', **reset_context)
 
     cursor.close()
-    return render_template('reset_password.html', token=token, msg='')
+    return render_template(
+        'reset_password.html',
+        token=token,
+        msg='',
+        masked_email=mask_email_address(email),
+        username=account.get('username') or 'User',
+        password_min_length=get_effective_password_min_length(),
+        reset_link_minutes=PASSWORD_RESET_TOKEN_MINUTES,
+    )
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
@@ -2248,15 +3833,44 @@ def login():
                     if not is_bcrypt_hash(account.get('password')):
                         cursor.execute('UPDATE users SET password = %s WHERE id = %s', (hash_password(password), account['id']))
 
+                    normalized_role = normalize_role(account.get('role'))
+                    if is_mfa_required_for_role(normalized_role):
+                        mfa_code = generate_mfa_code()
+                        session.clear()
+                        session['pending_mfa'] = True
+                        session['pending_mfa_user_id'] = account['id']
+                        session['pending_mfa_username'] = account.get('username')
+                        session['pending_mfa_surname'] = account.get('surname')
+                        session['pending_mfa_email'] = account.get('email')
+                        session['pending_mfa_role'] = normalized_role
+                        session['pending_mfa_department'] = account.get('department')
+                        session['pending_mfa_branch'] = account.get('branch')
+                        session['pending_mfa_project_id'] = account.get('project_id')
+                        session['pending_mfa_line_manager_id'] = account.get('line_manager_id')
+                        session['pending_mfa_code_hash'] = hashlib.sha256(mfa_code.encode('utf-8')).hexdigest()
+                        session['pending_mfa_expires_at'] = (datetime.now() + timedelta(minutes=MFA_TOKEN_MINUTES)).isoformat()
+                        session['pending_mfa_must_change'] = user_must_change_password(account)
+
+                        mfa_sent, mfa_error = notify_user_mfa_code(account.get('email'), account.get('username'), mfa_code)
+                        if not mfa_sent:
+                            # Do not display the MFA code on-screen; log/notify and prompt the user.
+                            logging.getLogger('audit').warning(f'MFA email send failed for {account.get("email")}: {mfa_error}')
+                            flash('Unable to deliver verification code by email. Contact your administrator.', 'warning')
+                        # Success message is shown on the MFA page itself; avoid duplicate flash banner.
+
+                        return redirect(url_for('verify_mfa'))
+
                     session.clear()
                     session['loggedin'] = True
                     session['id'] = account['id']
                     session['username'] = account['username']
                     session['surname'] = account.get('surname')
                     session['email'] = account['email']
-                    session['role'] = normalize_role(account.get('role'))
+                    session['role'] = normalized_role
                     session['department'] = account.get('department')
                     session['branch'] = account.get('branch')
+                    session['project_id'] = account.get('project_id')
+                    session['line_manager_id'] = account.get('line_manager_id')
                     generate_csrf_token()
 
                     create_session_record(account['id'])
@@ -2265,9 +3879,10 @@ def login():
 
                     cursor.execute('UPDATE users SET last_login = %s WHERE id = %s', (datetime.now(), account['id']))
                     get_db_connection().commit()
+                    cursor.close()
+                    cursor = None
 
-                    flash(f'Welcome back, {account["username"]}!', 'success')
-                    return redirect(url_for('dashboard'))
+                    return redirect_after_authentication(account)
             else:
                 msg = 'Invalid email or password!'
                 record_login_attempt(email, False)
@@ -2280,6 +3895,76 @@ def login():
                 cursor.close()
     
     return render_template('login.html', msg=msg, contact_admin_email=contact_admin_email)
+
+
+@app.route('/mfa-verify', methods=['GET', 'POST'])
+def verify_mfa():
+    if not session.get('pending_mfa'):
+        return redirect(url_for('login'))
+
+    expires_at = session.get('pending_mfa_expires_at')
+    try:
+        if not expires_at or datetime.fromisoformat(expires_at) < datetime.now():
+            flash('Your verification code expired. Please sign in again.', 'warning')
+            session.clear()
+            return redirect(url_for('login'))
+    except ValueError:
+        flash('Your verification session is invalid. Please sign in again.', 'warning')
+        session.clear()
+        return redirect(url_for('login'))
+
+    if request.method == 'POST':
+        submitted_code = sanitize_input(request.form.get('mfa_code') or '')
+        submitted_hash = hashlib.sha256(submitted_code.encode('utf-8')).hexdigest() if submitted_code else ''
+        expected_hash = str(session.get('pending_mfa_code_hash') or '')
+
+        if submitted_hash and hmac.compare_digest(submitted_hash, expected_hash):
+            user_id = int(session.get('pending_mfa_user_id') or 0)
+            username = session.get('pending_mfa_username')
+            surname = session.get('pending_mfa_surname')
+            email = session.get('pending_mfa_email')
+            role = session.get('pending_mfa_role')
+            department = session.get('pending_mfa_department')
+            branch = session.get('pending_mfa_branch')
+            project_id = session.get('pending_mfa_project_id')
+            line_manager_id = session.get('pending_mfa_line_manager_id')
+
+            session.clear()
+            session['loggedin'] = True
+            session['id'] = user_id
+            session['username'] = username
+            session['surname'] = surname
+            session['email'] = email
+            session['role'] = role
+            session['department'] = department
+            session['branch'] = branch
+            session['project_id'] = project_id
+            session['line_manager_id'] = line_manager_id
+            generate_csrf_token()
+            create_session_record(user_id)
+            if email:
+                record_login_attempt(email, True)
+            audit_log('LOGIN', 'session', 'Privileged user completed MFA login')
+
+            cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+            cursor.execute(
+                "SELECT id, username, email, must_change_password FROM users WHERE id = %s LIMIT 1",
+                (user_id,),
+            )
+            account_row = cursor.fetchone() or {'id': user_id, 'username': username, 'must_change_password': session.pop('pending_mfa_must_change', False)}
+            cursor.execute('UPDATE users SET last_login = %s WHERE id = %s', (datetime.now(), user_id))
+            get_db_connection().commit()
+            cursor.close()
+
+            return redirect_after_authentication(account_row)
+
+        flash('Invalid verification code. Please try again.', 'danger')
+
+    return render_template(
+        'mfa_verify.html',
+        pending_email=session.get('pending_mfa_email'),
+        minutes=MFA_TOKEN_MINUTES,
+    )
 
 @app.route('/logout', methods=['GET', 'POST'])
 def logout():
@@ -2309,7 +3994,7 @@ def dashboard():
         'employee': {},
         'line_manager': {},
         'finance_manager': {},
-        'audit_officer': {},
+        'administrator': {},
     }
     dashboard_extras = {
         'global': {
@@ -2319,17 +4004,17 @@ def dashboard():
             'search_targets': [],
             'widget_keys': [
                 'action_center',
-                'notification_inbox',
                 'sla_timer',
+                'notification_inbox',
                 'smart_search',
                 'role_options',
             ],
             'widget_options': [
-                {'key': 'smart_search', 'label': 'Smart Search'},
                 {'key': 'action_center', 'label': 'Action Center'},
-                {'key': 'notification_inbox', 'label': 'Notification Inbox'},
                 {'key': 'sla_timer', 'label': 'SLA Timers'},
-                {'key': 'role_options', 'label': 'Role Options'},
+                {'key': 'notification_inbox', 'label': 'Notification Inbox'},
+                {'key': 'smart_search', 'label': 'Smart Search'},
+                {'key': 'role_options', 'label': 'Layout Preferences'},
             ],
         },
         'employee': {
@@ -2367,7 +4052,7 @@ def dashboard():
             'month_close_checklist': [],
             'cost_center_variance': [],
         },
-        'audit_officer': {
+        'administrator': {
             'activity_heatmap': [],
             'unattended_buckets': {'under_24h': 0, 'between_24h_72h': 0, 'over_72h': 0},
             'risk_scorecard': [],
@@ -2379,8 +4064,6 @@ def dashboard():
                 'rotation_backups': 0,
             },
             'top_risky_entities': [],
-        },
-        'administrator': {
             'access_governance': {
                 'total_users': 0,
                 'privileged_users': 0,
@@ -2434,8 +4117,9 @@ def dashboard():
                    COALESCE(SUM(amount), 0) as pending_amount
             FROM expenses e
             LEFT JOIN users u ON u.id = e.user_id
-            WHERE e.status = 'pending' AND COALESCE(e.department, u.department) = %s
-        """, (session.get('department'),))
+            WHERE e.status = 'pending'
+              AND (e.line_manager_id = %s OR (e.line_manager_id IS NULL AND COALESCE(e.department, u.department) = %s))
+        """, (session.get('id'), session.get('department')))
         pending = cursor.fetchone() or {'pending_count': 0, 'pending_amount': 0}
         pending['pending_count'] = int(pending.get('pending_count') or 0)
         pending['pending_amount'] = float(pending.get('pending_amount') or 0)
@@ -2444,8 +4128,9 @@ def dashboard():
             SELECT COUNT(*) as reviewed_count
             FROM expenses e
             LEFT JOIN users u ON u.id = e.user_id
-            WHERE e.status IN ('approved', 'rejected') AND COALESCE(e.department, u.department) = %s
-        """, (session.get('department'),))
+                        WHERE e.status IN ('approved', 'rejected')
+                            AND (e.line_manager_id = %s OR (e.line_manager_id IS NULL AND COALESCE(e.department, u.department) = %s))
+                """, (session.get('id'), session.get('department')))
         reviewed = cursor.fetchone() or {'reviewed_count': 0}
         pending['reviewed_count'] = int(reviewed.get('reviewed_count') or 0)
         stats = [pending]
@@ -2465,7 +4150,7 @@ def dashboard():
                    COALESCE(SUM(amount), 0) as escalated_amount
             FROM expenses
             WHERE status = 'pending' AND amount >= %s
-        """, (FINANCE_APPROVAL_THRESHOLD,))
+        """, (get_effective_finance_approval_threshold(),))
         escalated = cursor.fetchone() or {'escalated_count': 0, 'escalated_amount': 0}
 
         stats = [{
@@ -2475,8 +4160,8 @@ def dashboard():
             'escalated_amount': float(escalated.get('escalated_amount') or 0),
         }]
 
-    elif role == 'audit_officer':
-        # Audit officer sees compliance-focused summary metrics
+    elif role == 'administrator':
+        # Admin sees compliance and operational metrics
         cursor.execute("SELECT COUNT(*) as total_logs FROM audit_logs")
         logs_summary = cursor.fetchone() or {'total_logs': 0}
 
@@ -2686,7 +4371,7 @@ def dashboard():
     # Dashboard option pack (action center, notifications, SLA, role-specific analytics)
     try:
         # Personal notification inbox
-        if role in ['administrator', 'audit_officer']:
+        if role in ['administrator']:
             cursor.execute("""
                 SELECT action, resource, details, timestamp
                 FROM audit_logs
@@ -2715,8 +4400,42 @@ def dashboard():
             })
         dashboard_extras['global']['notifications'] = notifications
 
-        # Smart search targets
+        # Smart search targets (admin/security records first for administrators)
         search_targets = []
+
+        if role == 'administrator':
+            cursor.execute("""
+                SELECT id, username
+                FROM users
+                ORDER BY updated_at DESC
+                LIMIT 6
+            """)
+            for row in cursor.fetchall():
+                search_targets.append({
+                    'type': 'user',
+                    'label': f"User - {row.get('username') or 'Unknown'}",
+                    'url': url_for('manage_users'),
+                })
+
+            cursor.execute("""
+                SELECT action, resource
+                FROM audit_logs
+                ORDER BY timestamp DESC
+                LIMIT 6
+            """)
+            for row in cursor.fetchall():
+                search_targets.append({
+                    'type': 'audit',
+                    'label': f"Audit - {row.get('action') or 'UPDATE'} on {row.get('resource') or 'system'}",
+                    'url': url_for('view_audit_logs'),
+                })
+
+            search_targets.append({
+                'type': 'financial',
+                'label': 'Financial Audit - Budget, anomaly, and duplicate checks',
+                'url': url_for('view_financial_audit'),
+            })
+
         if role == 'employee':
             cursor.execute("""
                 SELECT id, title
@@ -2730,10 +4449,10 @@ def dashboard():
                 SELECT e.id, e.title
                 FROM expenses e
                 LEFT JOIN users u ON u.id = e.user_id
-                WHERE COALESCE(e.department, u.department) = %s
+                WHERE e.line_manager_id = %s
                 ORDER BY e.created_at DESC
                 LIMIT 8
-            """, (department_scope,))
+            """, (user_id,))
         else:
             cursor.execute("""
                 SELECT id, title
@@ -2767,43 +4486,10 @@ def dashboard():
                 'url': url_for('manage_projects'),
             })
 
-        if role in ['administrator', 'audit_officer']:
-            cursor.execute("""
-                SELECT action, resource
-                FROM audit_logs
-                ORDER BY timestamp DESC
-                LIMIT 6
-            """)
-            for row in cursor.fetchall():
-                search_targets.append({
-                    'type': 'audit',
-                    'label': f"Audit - {row.get('action') or 'UPDATE'} on {row.get('resource') or 'system'}",
-                    'url': url_for('view_audit_logs'),
-                })
-            search_targets.append({
-                'type': 'financial',
-                'label': 'Financial Audit - Budget, anomaly, and duplicate checks',
-                'url': url_for('view_financial_audit'),
-            })
-
-        if role == 'administrator':
-            cursor.execute("""
-                SELECT id, username
-                FROM users
-                ORDER BY updated_at DESC
-                LIMIT 6
-            """)
-            for row in cursor.fetchall():
-                search_targets.append({
-                    'type': 'user',
-                    'label': f"User - {row.get('username') or 'Unknown'}",
-                    'url': url_for('manage_users'),
-                })
-
         dashboard_extras['global']['search_targets'] = search_targets
 
         # SLA timers
-        if role == 'audit_officer':
+        if role == 'administrator':
             attendance_ready = ensure_audit_attendance_schema()
             suspicious_placeholders = ', '.join(['%s'] * len(SUSPICIOUS_AUDIT_ACTIONS))
             if attendance_ready:
@@ -2844,8 +4530,8 @@ def dashboard():
                 FROM expenses e
                 LEFT JOIN users u ON u.id = e.user_id
                 WHERE e.status = 'pending'
-                  AND COALESCE(e.department, u.department) = %s
-            """, (department_scope,))
+                  AND (e.line_manager_id = %s OR (e.line_manager_id IS NULL AND COALESCE(e.department, u.department) = %s))
+            """, (user_id, department_scope))
         else:
             cursor.execute("""
                 SELECT
@@ -3069,7 +4755,7 @@ def dashboard():
                 WHERE e.status = 'pending'
                   AND COALESCE(e.department, u.department) = %s
                   AND e.amount < %s
-            """, (department_scope, FINANCE_APPROVAL_THRESHOLD))
+            """, (department_scope, get_effective_finance_approval_threshold()))
             low_risk_pending_count = int((cursor.fetchone() or {}).get('total') or 0)
 
             cursor.execute("""
@@ -3184,7 +4870,7 @@ def dashboard():
                 SELECT COUNT(*) as high_value_pending
                 FROM expenses
                 WHERE status = 'pending' AND amount >= %s
-            """, (FINANCE_APPROVAL_THRESHOLD,))
+            """, (get_effective_finance_approval_threshold(),))
             high_value_pending = int((cursor.fetchone() or {}).get('high_value_pending') or 0)
 
             cursor.execute("""
@@ -3244,8 +4930,8 @@ def dashboard():
             if duplicate_claims:
                 add_action_item('Duplicate risk detected', f'{len(duplicate_claims)} possible duplicate cluster(s) identified.', 'danger', 'view_expenses')
 
-        # Audit officer options
-        elif role == 'audit_officer':
+        # Administrator compliance metrics (consolidated from audit_officer)
+        elif role == 'administrator':
             cursor.execute("""
                 SELECT COALESCE(location, 'Unknown') as location,
                        HOUR(timestamp) as hour_slot,
@@ -3322,7 +5008,7 @@ def dashboard():
                 cursor.execute("SELECT COUNT(*) as total FROM audit_logs_archive")
                 archived_rows = int((cursor.fetchone() or {}).get('total') or 0)
 
-            cursor.execute("SELECT COUNT(*) as total FROM audit_logs WHERE timestamp < DATE_SUB(NOW(), INTERVAL %s DAY)", (AUDIT_LOG_RETENTION_DAYS,))
+            cursor.execute("SELECT COUNT(*) as total FROM audit_logs WHERE timestamp < DATE_SUB(NOW(), INTERVAL %s DAY)", (get_effective_audit_log_retention_days(),))
             active_old_logs = int((cursor.fetchone() or {}).get('total') or 0)
 
             audit_log_file = os.environ.get('AUDIT_LOG_FILE', os.path.join(app.root_path, 'audit.log'))
@@ -3343,7 +5029,7 @@ def dashboard():
                 for row in cursor.fetchall()
             ]
 
-            dashboard_extras['audit_officer'] = {
+            dashboard_extras['administrator'].update({
                 'activity_heatmap': activity_heatmap,
                 'unattended_buckets': {
                     'under_24h': int(unattended_buckets.get('under_24h') or 0),
@@ -3359,9 +5045,9 @@ def dashboard():
                     'rotation_backups': rotation_backups,
                 },
                 'top_risky_entities': top_risky_entities,
-            }
+            })
 
-            role_chart_data['audit_officer'] = {
+            role_chart_data['administrator'] = {
                 'unattended_labels': ['<=24h', '25-72h', '>72h'],
                 'unattended_values': [
                     int(unattended_buckets.get('under_24h') or 0),
@@ -3379,22 +5065,22 @@ def dashboard():
             if active_old_logs > 0:
                 add_action_item('Retention backlog requires archival', f'{active_old_logs} legacy log record(s) are beyond retention.', 'warning', 'view_audit_logs')
 
-        # Administrator options
-        elif role == 'administrator':
+        # Administrator governance / security options (runs after compliance block above)
+        if role == 'administrator':
             cursor.execute("SELECT COUNT(*) as total FROM users")
             total_users = int((cursor.fetchone() or {}).get('total') or 0)
 
             cursor.execute("""
                 SELECT COUNT(*) as total
                 FROM users
-                WHERE role IN ('administrator', 'audit_officer', 'line_manager', 'finance_manager')
+                WHERE role IN ('administrator', 'line_manager', 'finance_manager')
             """)
             privileged_users = int((cursor.fetchone() or {}).get('total') or 0)
 
             cursor.execute("""
                 SELECT COUNT(*) as total
                 FROM users
-                WHERE role IN ('administrator', 'audit_officer', 'line_manager', 'finance_manager')
+                WHERE role IN ('administrator', 'line_manager', 'finance_manager')
                   AND (is_active = FALSE OR status = 'inactive')
             """)
             inactive_privileged = int((cursor.fetchone() or {}).get('total') or 0)
@@ -3402,7 +5088,7 @@ def dashboard():
             cursor.execute("""
                 SELECT COUNT(*) as total
                 FROM users
-                WHERE role IN ('administrator', 'audit_officer', 'line_manager', 'finance_manager')
+                WHERE role IN ('administrator', 'line_manager', 'finance_manager')
                   AND (last_login IS NULL OR last_login < DATE_SUB(NOW(), INTERVAL 45 DAY))
             """)
             stale_privileged = int((cursor.fetchone() or {}).get('total') or 0)
@@ -3451,7 +5137,7 @@ def dashboard():
                 cursor.execute("SELECT COUNT(*) as total FROM audit_logs_archive")
                 archived_rows = int((cursor.fetchone() or {}).get('total') or 0)
 
-            cursor.execute("SELECT COUNT(*) as total FROM audit_logs WHERE timestamp < DATE_SUB(NOW(), INTERVAL %s DAY)", (AUDIT_LOG_RETENTION_DAYS,))
+            cursor.execute("SELECT COUNT(*) as total FROM audit_logs WHERE timestamp < DATE_SUB(NOW(), INTERVAL %s DAY)", (get_effective_audit_log_retention_days(),))
             active_old_logs = int((cursor.fetchone() or {}).get('total') or 0)
 
             cursor.execute("""
@@ -3475,30 +5161,75 @@ def dashboard():
             """)
             data_access_30d = int((cursor.fetchone() or {}).get('total') or 0)
 
-            expected_settings = {
-                'session_timeout_minutes': str(DEFAULT_SESSION_TIMEOUT_MINUTES),
-                'max_login_attempts': str(MAX_LOGIN_ATTEMPTS),
-                'finance_approval_threshold': str(int(FINANCE_APPROVAL_THRESHOLD) if FINANCE_APPROVAL_THRESHOLD.is_integer() else FINANCE_APPROVAL_THRESHOLD),
-                'audit_log_retention_days': str(AUDIT_LOG_RETENTION_DAYS),
-            }
-            setting_placeholders = ', '.join(['%s'] * len(expected_settings))
-            cursor.execute(f"""
-                SELECT setting_key, setting_value
-                FROM security_settings
-                WHERE setting_key IN ({setting_placeholders})
-            """, tuple(expected_settings.keys()))
-            setting_rows = cursor.fetchall()
-            current_settings = {row.get('setting_key'): str(row.get('setting_value') or '') for row in setting_rows}
+            finance_threshold = get_effective_finance_approval_threshold()
+            cursor.execute("""
+                SELECT COUNT(*) as total,
+                       COALESCE(SUM(amount), 0) as total_amount
+                FROM expenses
+                WHERE amount >= %s
+            """, (finance_threshold * 2,))
+            high_value_row = cursor.fetchone() or {}
 
-            config_drift_alerts = []
-            for setting_key, expected_value in expected_settings.items():
-                current_value = current_settings.get(setting_key)
-                if current_value is None:
-                    config_drift_alerts.append(f'Missing setting: {setting_key}')
-                elif current_value != expected_value:
-                    config_drift_alerts.append(f"{setting_key} differs (current: {current_value}, expected: {expected_value})")
+            cursor.execute("""
+                SELECT COUNT(*) as total
+                FROM expenses
+                WHERE status = 'pending'
+                  AND created_at < DATE_SUB(NOW(), INTERVAL 7 DAY)
+            """)
+            overdue_pending_analytics = int((cursor.fetchone() or {}).get('total') or 0)
 
-            dashboard_extras['administrator'] = {
+            cursor.execute("""
+                SELECT COUNT(*) as total
+                FROM expenses
+                WHERE receipt_path IS NULL OR receipt_path = ''
+            """)
+            missing_receipt_analytics = int((cursor.fetchone() or {}).get('total') or 0)
+
+            cursor.execute("""
+                SELECT COUNT(*) as total
+                FROM (
+                    SELECT title, amount, expense_date
+                    FROM expenses
+                    GROUP BY title, amount, expense_date
+                    HAVING COUNT(*) > 1
+                ) duplicate_clusters
+            """)
+            duplicate_cluster_total = int((cursor.fetchone() or {}).get('total') or 0)
+
+            cursor.execute("""
+                SELECT COUNT(*) as total
+                FROM (
+                    SELECT user_id
+                    FROM expenses
+                    WHERE created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                    GROUP BY user_id
+                    HAVING COUNT(*) >= 5
+                ) frequent_submitters
+            """)
+            frequent_submitter_total = int((cursor.fetchone() or {}).get('total') or 0)
+
+            split_threshold = finance_threshold * 0.8
+            cursor.execute(
+                """
+                SELECT COUNT(*) as total
+                FROM (
+                    SELECT user_id, expense_date
+                    FROM expenses
+                    WHERE amount >= %s
+                    GROUP BY user_id, expense_date
+                    HAVING COUNT(*) >= 2
+                ) split_clusters
+                """,
+                (split_threshold,),
+            )
+            split_transaction_total = int((cursor.fetchone() or {}).get('total') or 0)
+
+            ci_scan_path = os.path.join(app.root_path, '.github', 'workflows', 'security-scan.yml')
+            ci_scan_ready = os.path.exists(ci_scan_path)
+
+            config_drift_alerts = build_configuration_drift_alerts()
+
+            dashboard_extras['administrator'].update({
                 'access_governance': {
                     'total_users': total_users,
                     'privileged_users': privileged_users,
@@ -3522,8 +5253,23 @@ def dashboard():
                     'consent_30d': consent_30d,
                     'data_access_30d': data_access_30d,
                 },
+                'anomaly_analytics': {
+                    'high_value_requests': int(high_value_row.get('total') or 0),
+                    'high_value_total_amount': float(high_value_row.get('total_amount') or 0),
+                    'overdue_pending_requests': overdue_pending_analytics,
+                    'missing_receipt_requests': missing_receipt_analytics,
+                    'duplicate_clusters': duplicate_cluster_total,
+                    'frequent_submitters_7d': frequent_submitter_total,
+                    'split_transactions': split_transaction_total,
+                },
+                'security_automation': {
+                    'mfa_roles': len(PRIVILEGED_ROLES),
+                    'ci_scan_ready': ci_scan_ready,
+                    'ci_scan_path': ci_scan_path,
+                },
                 'config_drift_alerts': config_drift_alerts,
-            }
+                'config_drift_monitoring_enabled': is_configuration_drift_monitoring_enabled(),
+            })
 
             if inactive_privileged > 0:
                 add_action_item('Review inactive privileged accounts', f'{inactive_privileged} privileged account(s) are inactive.', 'danger', 'manage_users')
@@ -3614,7 +5360,7 @@ def batch_review_expenses():
               AND e.amount < %s
             ORDER BY e.created_at ASC
             LIMIT %s
-        """, (session.get('department'), FINANCE_APPROVAL_THRESHOLD, max_items))
+        """, (session.get('department'), get_effective_finance_approval_threshold(), max_items))
     else:
         cursor.execute("""
             SELECT id
@@ -3623,7 +5369,7 @@ def batch_review_expenses():
               AND amount < %s
             ORDER BY created_at ASC
             LIMIT %s
-        """, (FINANCE_APPROVAL_THRESHOLD, max_items))
+        """, (get_effective_finance_approval_threshold(), max_items))
 
     pending_ids = [int(row.get('id') or 0) for row in cursor.fetchall() if int(row.get('id') or 0) > 0]
     if not pending_ids:
@@ -4492,6 +6238,84 @@ def post_announcement_message():
 # EXPENSE MANAGEMENT ROUTES
 # ============================================================================
 
+def parse_expense_iso_date(raw_value):
+    value = str(raw_value or '').strip()
+    if not value:
+        return None
+    try:
+        return datetime.strptime(value[:10], '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+
+def load_expense_form_context(employee_id, role=None):
+    """Load active categories and assignable projects for expense create/edit forms."""
+    ensure_project_governance_schema()
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute(
+        """
+        SELECT id,
+               category_name,
+               COALESCE(requires_project, 1) as requires_project,
+               line_manager_id,
+               branch_id
+        FROM expense_categories
+        WHERE status = 'active'
+        ORDER BY category_name ASC
+        """
+    )
+    available_categories = cursor.fetchall()
+
+    if normalize_role(role) == 'employee':
+        available_projects = fetch_assigned_projects_for_user(employee_id)
+    else:
+        cursor.execute(
+            """
+            SELECT p.id,
+                   p.project_name,
+                   p.start_date,
+                   p.end_date,
+                   p.category_id,
+                   p.manager_id,
+                   COALESCE(c.category_name, 'Unspecified') as category_name,
+                   TRIM(CONCAT(COALESCE(m.username, ''), ' ', COALESCE(m.surname, ''))) AS manager_display
+            FROM projects p
+            LEFT JOIN expense_categories c ON c.id = p.category_id
+            LEFT JOIN users m ON m.id = p.manager_id AND m.is_active = TRUE
+            WHERE p.status = 'active'
+            ORDER BY p.project_name ASC
+            """
+        )
+        available_projects = cursor.fetchall()
+        for row in available_projects:
+            display = (row.get('manager_display') or '').strip()
+            row['manager_display'] = display or 'Not assigned'
+    cursor.close()
+
+    if not available_categories:
+        available_categories = [
+            {
+                'id': idx + 1,
+                'category_name': row['name'],
+                'requires_project': int(row['requires_project']),
+                'line_manager_id': None,
+                'branch_id': None,
+            }
+            for idx, row in enumerate(DEFAULT_EXPENSE_CATEGORIES)
+        ]
+
+    categories_by_id = {str(row.get('id')): row for row in available_categories}
+    return available_categories, available_projects, categories_by_id
+
+
+def resolve_category_id_for_expense(expense, available_categories):
+    category_name = (expense.get('category') or '').strip()
+    for category in available_categories:
+        if (category.get('category_name') or '').strip() == category_name:
+            return str(category.get('id'))
+    return ''
+
+
 @app.route('/expenses', methods=['GET'])
 @login_required
 def view_expenses():
@@ -4521,10 +6345,10 @@ def view_expenses():
             FROM expenses e
             LEFT JOIN users u ON u.id = e.user_id
             LEFT JOIN projects p ON p.id = e.project_id
-            WHERE COALESCE(e.department, u.department) = %s
+            WHERE e.line_manager_id = %s
             ORDER BY e.created_at DESC
-        """, (session.get('department'),))
-    else:  # finance_manager / administrator / audit_officer
+        """, (user_id,))
+    else:  # finance_manager / administrator
         cursor.execute("""
             SELECT e.*, COALESCE(e.department, u.department) as resolved_department,
                    u.username as submitted_by,
@@ -4551,62 +6375,26 @@ def view_expenses():
 def new_expense():
     """Create new expense submission"""
     msg = ''
-    ensure_project_governance_schema()
-
-    preload_cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
-    preload_cursor.execute(
-        """
-        SELECT id,
-               category_name,
-               COALESCE(requires_project, 1) as requires_project,
-               line_manager_id,
-               branch_id
-        FROM expense_categories
-        WHERE status = 'active'
-        ORDER BY category_name ASC
-        """
+    employee_id = int(session.get('id') or 0)
+    available_categories, available_projects, categories_by_id = load_expense_form_context(
+        employee_id, session.get('role')
     )
-    available_categories = preload_cursor.fetchall()
 
-    preload_cursor.execute(
-        """
-        SELECT p.id,
-               p.project_name,
-               p.start_date,
-               p.end_date,
-               p.category_id,
-               COALESCE(c.category_name, 'Unspecified') as category_name
-        FROM projects p
-        LEFT JOIN expense_categories c ON c.id = p.category_id
-        WHERE p.status = 'active'
-        ORDER BY p.project_name ASC
-        """
+    scenario_key = (
+        request.form.get('scenario')
+        if request.method == 'POST'
+        else request.args.get('scenario')
     )
-    available_projects = preload_cursor.fetchall()
-    preload_cursor.close()
+    expense_prefill = build_expense_poc_prefill(scenario_key, available_categories)
 
-    if not available_categories:
-        available_categories = [
-            {
-                'id': idx + 1,
-                'category_name': row['name'],
-                'requires_project': int(row['requires_project']),
-                'line_manager_id': None,
-                'branch_id': None,
-            }
-            for idx, row in enumerate(DEFAULT_EXPENSE_CATEGORIES)
-        ]
-
-    categories_by_id = {str(row.get('id')): row for row in available_categories}
-
-    def parse_iso_date(raw_value):
-        value = str(raw_value or '').strip()
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value[:10], '%Y-%m-%d').date()
-        except ValueError:
-            return None
+    def render_new_expense_form():
+        return render_template(
+            'new_expense.html',
+            msg=msg,
+            projects=available_projects,
+            categories=available_categories,
+            expense_prefill=expense_prefill,
+        )
 
     if request.method == 'POST':
         title = sanitize_input(request.form.get('title'))
@@ -4627,6 +6415,7 @@ def new_expense():
         selected_category = categories_by_id.get(category_id_raw)
         selected_category_name = ''
         requires_project = True
+        resolved_line_manager_id = None
         if selected_category:
             selected_category_name = selected_category.get('category_name') or ''
             requires_project = bool(int(selected_category.get('requires_project') or 0))
@@ -4645,13 +6434,13 @@ def new_expense():
             elif not expense_date:
                 msg = 'Please provide the expense date.'
             elif requires_project and not available_projects:
-                msg = 'No active projects are available for this category. Please contact your line manager.'
+                msg = 'No projects are assigned to your account. Please contact your administrator.'
             elif requires_project and not project_id_raw.isdigit():
                 msg = 'This category requires a valid project allocation.'
             elif not receipt_valid:
                 msg = receipt_validation_message
             else:
-                expense_date_value = parse_iso_date(expense_date)
+                expense_date_value = parse_expense_iso_date(expense_date)
                 if not expense_date_value:
                     msg = 'Please provide a valid expense date.'
 
@@ -4665,6 +6454,7 @@ def new_expense():
                         SELECT id,
                                project_name,
                                category_id,
+                               manager_id,
                                start_date,
                                end_date
                         FROM projects
@@ -4678,14 +6468,19 @@ def new_expense():
 
                     if not selected_project:
                         msg = 'Selected project is no longer available.'
+                    elif normalize_role(session.get('role')) == 'employee' and not user_can_access_project(session.get('id'), project_id):
+                        msg = 'You are not assigned to the selected project.'
                     else:
+                        if not selected_project.get('manager_id'):
+                            msg = 'Selected project does not have a line manager assigned.'
+
                         project_category_id = int(selected_project.get('category_id') or 0)
                         selected_category_id = int(selected_category.get('id') or 0) if selected_category else 0
                         if selected_category_id and project_category_id and project_category_id != selected_category_id:
                             msg = 'Selected project does not belong to the chosen category.'
 
-                        project_start = parse_iso_date(selected_project.get('start_date'))
-                        project_end = parse_iso_date(selected_project.get('end_date'))
+                        project_start = parse_expense_iso_date(selected_project.get('start_date'))
+                        project_end = parse_expense_iso_date(selected_project.get('end_date'))
                         if project_start and expense_date_value and expense_date_value < project_start:
                             msg = 'Expense date is earlier than the project start date.'
                         elif project_end and expense_date_value and expense_date_value > project_end:
@@ -4693,6 +6488,17 @@ def new_expense():
 
                 if not msg and requires_project and project_id is None:
                     msg = 'A project is required for this category.'
+
+                if not msg:
+                    resolved_line_manager_id = resolve_expense_line_manager(
+                        session.get('id'),
+                        employee_department,
+                        project_id,
+                        selected_category_name,
+                        int(category_id_raw) if category_id_raw.isdigit() else None,
+                    )
+                    if not resolved_line_manager_id:
+                        msg = 'Unable to determine the correct line manager for this expense.'
 
                 if receipt and receipt.filename:
                     original_name = secure_filename(receipt.filename)
@@ -4711,21 +6517,16 @@ def new_expense():
                             os.remove(saved_receipt_absolute_path)
                         except OSError:
                             pass
-                    return render_template(
-                        'new_expense.html',
-                        msg=msg,
-                        projects=available_projects,
-                        categories=available_categories,
-                    )
+                    return render_new_expense_form()
 
                 cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
 
                 cursor.execute("""
                     INSERT INTO expenses 
-                      (user_id, title, description, amount, category, expense_date, receipt_path, department, project_id, status, created_at)
-                      VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                      (user_id, title, description, amount, category, expense_date, receipt_path, department, line_manager_id, project_id, status, created_at)
+                      VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """, (session.get('id'), title, description, amount_float, selected_category_name,
-                        expense_date, receipt_path, employee_department, project_id, 'pending', datetime.now()))
+                    expense_date, receipt_path, employee_department, resolved_line_manager_id, project_id, 'pending', datetime.now()))
                 get_db_connection().commit()
                 expense_id = cursor.lastrowid
 
@@ -4738,6 +6539,26 @@ def new_expense():
                         get_db_connection().commit()
                     except Exception as receipt_exc:
                         audit_logger.warning(f"Failed to store receipt metadata for expense {expense_id}: {receipt_exc}")
+
+                if resolved_line_manager_id:
+                    cursor.execute(
+                        "SELECT id, username, surname, email FROM users WHERE id = %s AND is_active = TRUE LIMIT 1",
+                        (resolved_line_manager_id,),
+                    )
+                    manager_row = cursor.fetchone() or {}
+                    notify_line_manager_expense_submitted(
+                        manager_row.get('email'),
+                        ' '.join(filter(None, [manager_row.get('username'), manager_row.get('surname')])) or manager_row.get('username') or 'Manager',
+                        {
+                            'expense_id': expense_id,
+                            'title': title,
+                            'amount': amount_float,
+                            'employee_name': session.get('username'),
+                            'department': employee_department,
+                            'project_name': selected_project.get('project_name') if selected_project else 'Unassigned',
+                            'category': selected_category_name,
+                        },
+                    )
                 
                 audit_log('CREATE', 'expense', f'Created expense {expense_id}: {title} - ${amount_float}')
                 flash('Expense submitted successfully!', 'success')
@@ -4754,12 +6575,276 @@ def new_expense():
                 except OSError:
                     pass
     
-    return render_template(
-        'new_expense.html',
-        msg=msg,
-        projects=available_projects,
-        categories=available_categories,
+    return render_new_expense_form()
+
+
+@app.route('/expenses/<int:expense_id>/edit', methods=['GET', 'POST'])
+@login_required
+@role_required('employee')
+def edit_expense(expense_id):
+    """Edit own pending expense before it is reviewed."""
+    employee_id = int(session.get('id') or 0)
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute(
+        """
+        SELECT e.*, p.project_name
+        FROM expenses e
+        LEFT JOIN projects p ON p.id = e.project_id
+        WHERE e.id = %s
+        LIMIT 1
+        """,
+        (expense_id,),
     )
+    expense = cursor.fetchone()
+    cursor.close()
+
+    if not expense:
+        flash('Expense not found', 'danger')
+        return redirect(url_for('view_expenses'))
+
+    if int(expense.get('user_id') or 0) != employee_id:
+        audit_logger.warning(
+            f"Unauthorized edit attempt by user {employee_id} on expense {expense_id}"
+        )
+        flash('You can only edit your own expenses.', 'danger')
+        return redirect(url_for('view_expenses'))
+
+    if (expense.get('status') or '').lower() != 'pending':
+        flash('Only pending expenses can be edited.', 'warning')
+        return redirect(url_for('view_expense_detail', expense_id=expense_id))
+
+    available_categories, available_projects, categories_by_id = load_expense_form_context(
+        employee_id, session.get('role')
+    )
+    selected_category_id = resolve_category_id_for_expense(expense, available_categories)
+    msg = ''
+
+    def render_edit_form():
+        return render_template(
+            'edit_expense.html',
+            msg=msg,
+            expense=expense,
+            projects=available_projects,
+            categories=available_categories,
+            selected_category_id=selected_category_id,
+        )
+
+    if request.method == 'POST':
+        title = sanitize_input(request.form.get('title'))
+        description = sanitize_input(request.form.get('description'))
+        amount = request.form.get('amount')
+        category_id_raw = (request.form.get('category_id') or '').strip()
+        legacy_category = sanitize_input(request.form.get('category') or '')
+        expense_date = request.form.get('expense_date')
+        project_id_raw = request.form.get('project_id', '').strip()
+        employee_department = session.get('department')
+        receipt = request.files.get('receipt')
+        existing_receipt_path = expense.get('receipt_path')
+        receipt_path = existing_receipt_path
+        receipt_filename = None
+        receipt_size = None
+        receipt_type = None
+        saved_receipt_absolute_path = None
+        receipt_replaced = False
+
+        selected_category = categories_by_id.get(category_id_raw)
+        selected_category_name = ''
+        requires_project = True
+        resolved_line_manager_id = None
+        if selected_category:
+            selected_category_name = selected_category.get('category_name') or ''
+            requires_project = bool(int(selected_category.get('requires_project') or 0))
+        elif isinstance(legacy_category, str) and legacy_category.strip():
+            selected_category_name = legacy_category.strip()
+            requires_project = True
+
+        selected_category_id = category_id_raw or selected_category_id
+
+        try:
+            amount_float = float(amount)
+            receipt_valid, receipt_validation_message = validate_receipt_upload(receipt)
+            if amount_float <= 0:
+                msg = 'Amount must be greater than 0'
+            elif not title or not description or not selected_category_name:
+                msg = 'Please fill out all required fields'
+            elif not expense_date:
+                msg = 'Please provide the expense date.'
+            elif requires_project and not available_projects:
+                msg = 'No projects are assigned to your account. Please contact your administrator.'
+            elif requires_project and not project_id_raw.isdigit():
+                msg = 'This category requires a valid project allocation.'
+            elif not receipt_valid:
+                msg = receipt_validation_message
+            else:
+                expense_date_value = parse_expense_iso_date(expense_date)
+                if not expense_date_value:
+                    msg = 'Please provide a valid expense date.'
+
+                project_id = int(project_id_raw) if project_id_raw.isdigit() else None
+                selected_project = None
+
+                if not msg and project_id is not None:
+                    project_cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+                    project_cursor.execute(
+                        """
+                        SELECT id,
+                               project_name,
+                               category_id,
+                               manager_id,
+                               start_date,
+                               end_date
+                        FROM projects
+                        WHERE id = %s AND status = 'active'
+                        LIMIT 1
+                        """,
+                        (project_id,),
+                    )
+                    selected_project = project_cursor.fetchone()
+                    project_cursor.close()
+
+                    if not selected_project:
+                        msg = 'Selected project is no longer available.'
+                    elif not user_can_access_project(employee_id, project_id):
+                        msg = 'You are not assigned to the selected project.'
+                    else:
+                        if not selected_project.get('manager_id'):
+                            msg = 'Selected project does not have a line manager assigned.'
+
+                        project_category_id = int(selected_project.get('category_id') or 0)
+                        selected_category_id_int = int(selected_category.get('id') or 0) if selected_category else 0
+                        if selected_category_id_int and project_category_id and project_category_id != selected_category_id_int:
+                            msg = 'Selected project does not belong to the chosen category.'
+
+                        project_start = parse_expense_iso_date(selected_project.get('start_date'))
+                        project_end = parse_expense_iso_date(selected_project.get('end_date'))
+                        if project_start and expense_date_value and expense_date_value < project_start:
+                            msg = 'Expense date is earlier than the project start date.'
+                        elif project_end and expense_date_value and expense_date_value > project_end:
+                            msg = 'Expense date is later than the project end date.'
+
+                if not msg and requires_project and project_id is None:
+                    msg = 'A project is required for this category.'
+
+                if not msg:
+                    resolved_line_manager_id = resolve_expense_line_manager(
+                        employee_id,
+                        employee_department,
+                        project_id,
+                        selected_category_name,
+                        int(category_id_raw) if category_id_raw.isdigit() else None,
+                    )
+                    if not resolved_line_manager_id:
+                        msg = 'Unable to determine the correct line manager for this expense.'
+
+                if not msg and receipt and receipt.filename:
+                    original_name = secure_filename(receipt.filename)
+                    unique_name = f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{uuid4().hex[:8]}_{original_name}"
+                    save_path = os.path.join(RECEIPT_UPLOAD_ABSOLUTE_DIR, unique_name)
+                    receipt.save(save_path)
+                    saved_receipt_absolute_path = save_path
+                    receipt_path = unique_name
+                    receipt_filename = original_name
+                    receipt_size = os.path.getsize(save_path)
+                    receipt_type = (receipt.mimetype or original_name.rsplit('.', 1)[-1]).lower()
+                    receipt_replaced = True
+
+                if msg:
+                    if saved_receipt_absolute_path and os.path.exists(saved_receipt_absolute_path):
+                        try:
+                            os.remove(saved_receipt_absolute_path)
+                        except OSError:
+                            pass
+                    expense.update({
+                        'title': title,
+                        'description': description,
+                        'amount': amount,
+                        'category': selected_category_name,
+                        'expense_date': expense_date,
+                        'project_id': project_id if project_id_raw.isdigit() else expense.get('project_id'),
+                    })
+                    return render_edit_form()
+
+                update_cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+                update_cursor.execute(
+                    """
+                    UPDATE expenses
+                    SET title = %s,
+                        description = %s,
+                        amount = %s,
+                        category = %s,
+                        expense_date = %s,
+                        receipt_path = %s,
+                        line_manager_id = %s,
+                        project_id = %s
+                    WHERE id = %s AND user_id = %s AND status = 'pending'
+                    """,
+                    (
+                        title,
+                        description,
+                        amount_float,
+                        selected_category_name,
+                        expense_date,
+                        receipt_path,
+                        resolved_line_manager_id,
+                        project_id,
+                        expense_id,
+                        employee_id,
+                    ),
+                )
+                if update_cursor.rowcount == 0:
+                    update_cursor.close()
+                    flash('This expense can no longer be edited.', 'warning')
+                    return redirect(url_for('view_expense_detail', expense_id=expense_id))
+
+                if receipt_replaced and existing_receipt_path and existing_receipt_path != receipt_path:
+                    old_receipt_file = resolve_receipt_path(existing_receipt_path)
+                    if old_receipt_file and os.path.exists(old_receipt_file):
+                        try:
+                            os.remove(old_receipt_file)
+                        except OSError:
+                            pass
+
+                if receipt_replaced and receipt_path:
+                    try:
+                        update_cursor.execute(
+                            "DELETE FROM receipts WHERE expense_id = %s",
+                            (expense_id,),
+                        )
+                        update_cursor.execute(
+                            """
+                            INSERT INTO receipts (expense_id, filename, file_path, file_size, file_type)
+                            VALUES (%s, %s, %s, %s, %s)
+                            """,
+                            (expense_id, receipt_filename or '', receipt_path, receipt_size, receipt_type),
+                        )
+                    except Exception as receipt_exc:
+                        audit_logger.warning(
+                            f"Failed to store receipt metadata for expense {expense_id}: {receipt_exc}"
+                        )
+
+                get_db_connection().commit()
+                update_cursor.close()
+
+                audit_log(
+                    'UPDATE',
+                    'expense',
+                    f'Updated pending expense {expense_id}: {title} - ${amount_float}',
+                )
+                flash('Expense updated successfully.', 'success')
+                return redirect(url_for('view_expense_detail', expense_id=expense_id))
+        except ValueError:
+            msg = 'Invalid amount format'
+        except Exception as exc:
+            msg = 'Unable to update expense right now. Please try again.'
+            audit_log('UPDATE_ERROR', 'expense', f'Expense update error for {expense_id}: {exc}')
+            if saved_receipt_absolute_path and os.path.exists(saved_receipt_absolute_path):
+                try:
+                    os.remove(saved_receipt_absolute_path)
+                except OSError:
+                    pass
+
+    return render_edit_form()
+
 
 @app.route('/expenses/<int:expense_id>', methods=['GET'])
 @login_required
@@ -4770,9 +6855,16 @@ def view_expense_detail(expense_id):
         SELECT e.*, COALESCE(e.department, u.department) as effective_department,
                p.project_name,
                u.username as submitter_name,
-               u.surname as submitter_surname
+               u.surname as submitter_surname,
+               lm.username as line_manager_name,
+               lm.surname as line_manager_surname,
+               r.username as reviewer_name,
+               r.surname as reviewer_surname,
+               r.role as reviewer_role
         FROM expenses e
         LEFT JOIN users u ON u.id = e.user_id
+        LEFT JOIN users lm ON lm.id = e.line_manager_id
+        LEFT JOIN users r ON r.id = e.approved_by
         LEFT JOIN projects p ON p.id = e.project_id
         WHERE e.id = %s
     """, (expense_id,))
@@ -4792,11 +6884,16 @@ def view_expense_detail(expense_id):
         cursor.close()
         return redirect(url_for('view_expenses'))
 
-    if current_role == 'line_manager' and expense.get('effective_department') != session.get('department'):
-        audit_logger.warning(f"Unauthorized cross-department access attempt by {session.get('username')} to expense {expense_id}")
-        flash('You can only view requests from your department', 'danger')
-        cursor.close()
-        return redirect(url_for('view_expenses'))
+    if current_role == 'line_manager' and expense.get('line_manager_id') not in [None, session.get('id')]:
+        if expense.get('effective_department') != session.get('department'):
+            audit_logger.warning(f"Unauthorized cross-department access attempt by {session.get('username')} to expense {expense_id}")
+            flash('You can only view requests assigned to you or from your department', 'danger')
+            cursor.close()
+            return redirect(url_for('view_expenses'))
+        if expense.get('line_manager_id') and expense.get('line_manager_id') != session.get('id'):
+            flash('This request is assigned to a different line manager.', 'danger')
+            cursor.close()
+            return redirect(url_for('view_expenses'))
     
     audit_log('VIEW', 'expense_detail', f'Viewed expense {expense_id}')
     cursor.close()
@@ -4811,7 +6908,7 @@ def view_expense_receipt(expense_id):
     cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
     cursor.execute(
         """
-        SELECT e.id, e.user_id, e.receipt_path,
+        SELECT e.id, e.user_id, e.receipt_path, e.line_manager_id,
                COALESCE(e.department, u.department) as effective_department
         FROM expenses e
         LEFT JOIN users u ON u.id = e.user_id
@@ -4832,6 +6929,9 @@ def view_expense_receipt(expense_id):
         return redirect(url_for('view_expenses'))
 
     if current_role == 'line_manager' and expense.get('effective_department') != session.get('department'):
+        if expense.get('line_manager_id') not in [None, session.get('id')]:
+            flash('You can only access receipts assigned to you or from your department.', 'danger')
+            return redirect(url_for('view_expenses'))
         flash('You can only access receipts from your department.', 'danger')
         return redirect(url_for('view_expenses'))
 
@@ -4870,14 +6970,19 @@ def approve_expense(expense_id):
     comments = sanitize_input(request.form.get('comments', ''))
 
     # Line managers can only approve requests from their own department.
-    if reviewer_role == 'line_manager' and review_department != session.get('department'):
-        flash('You can only review requests from your department', 'danger')
+    if reviewer_role == 'line_manager' and expense.get('line_manager_id') not in [None, session.get('id')]:
+        if review_department != session.get('department'):
+            flash('You can only review requests assigned to you or from your department', 'danger')
+            cursor.close()
+            return redirect(redirect_target)
+        flash('This request is assigned to a different line manager.', 'danger')
         cursor.close()
         return redirect(redirect_target)
 
     # Escalate high-value requests to finance manager instead of finalizing.
-    if reviewer_role == 'line_manager' and float(expense.get('amount') or 0) >= FINANCE_APPROVAL_THRESHOLD:
-        escalation_note = f"Line Manager approved. Escalated to Finance Manager (threshold ${FINANCE_APPROVAL_THRESHOLD:.2f})."
+    finance_threshold = get_effective_finance_approval_threshold()
+    if reviewer_role == 'line_manager' and float(expense.get('amount') or 0) >= finance_threshold:
+        escalation_note = f"Line Manager approved. Escalated to Finance Manager (threshold ${finance_threshold:.2f})."
         merged_comments = f"{escalation_note} {comments}".strip()
         cursor.execute("""
             UPDATE expenses SET comments = %s WHERE id = %s
@@ -4923,8 +7028,12 @@ def reject_expense(expense_id):
 
     reviewer_role = normalize_role(session.get('role'))
     review_department = expense.get('effective_department') or expense.get('department')
-    if reviewer_role == 'line_manager' and review_department != session.get('department'):
-        flash('You can only review requests from your department', 'danger')
+    if reviewer_role == 'line_manager' and expense.get('line_manager_id') not in [None, session.get('id')]:
+        if review_department != session.get('department'):
+            flash('You can only review requests assigned to you or from your department', 'danger')
+            cursor.close()
+            return redirect(redirect_target)
+        flash('This request is assigned to a different line manager.', 'danger')
         cursor.close()
         return redirect(redirect_target)
     
@@ -5019,6 +7128,7 @@ def manage_projects():
         budget_raw = (request.form.get('budget') or '0').strip()
         manager_id_raw = (request.form.get('manager_id') or '').strip()
         department_id_raw = (request.form.get('department_id') or '').strip()
+        branch_id_raw = (request.form.get('branch_id') or '').strip()
         category_id_raw = (request.form.get('category_id') or '').strip()
         start_date_raw = (request.form.get('start_date') or '').strip()
         end_date_raw = (request.form.get('end_date') or '').strip()
@@ -5089,6 +7199,40 @@ def manage_projects():
 
         manager_id = int(manager_id_raw) if manager_id_raw.isdigit() else None
         department_id = int(department_id_raw) if department_id_raw.isdigit() else None
+        branch_id = int(branch_id_raw) if branch_id_raw.isdigit() else None
+
+        if role == 'administrator' and manager_id is None:
+            flash('A line manager is required for every project.', 'danger')
+            cursor.close()
+            return redirect(url_for('manage_projects'))
+
+        if manager_id is not None:
+            cursor.execute(
+                """
+                SELECT id, role, is_active
+                FROM users
+                WHERE id = %s
+                """,
+                (manager_id,),
+            )
+            manager_row = cursor.fetchone()
+            if not manager_row or not manager_row.get('is_active') or normalize_role(manager_row.get('role')) not in {'line_manager', 'manager'}:
+                flash('Selected line manager is invalid or inactive.', 'danger')
+                cursor.close()
+                return redirect(url_for('manage_projects'))
+
+        if branch_id is not None:
+            cursor.execute("SELECT id FROM branches WHERE id = %s AND status = 'active'", (branch_id,))
+            if not cursor.fetchone():
+                flash('Selected branch is not available.', 'danger')
+                cursor.close()
+                return redirect(url_for('manage_projects'))
+
+        selected_branch_id = int(selected_category.get('branch_id') or 0)
+        if branch_id and selected_branch_id and branch_id != selected_branch_id:
+            flash('Selected branch does not match the category branch.', 'danger')
+            cursor.close()
+            return redirect(url_for('manage_projects'))
 
         if role == 'line_manager':
             manager_id = int(session.get('id') or 0) or None
@@ -5103,7 +7247,6 @@ def manage_projects():
                 cursor.close()
                 return redirect(url_for('manage_projects'))
 
-            selected_branch_id = int(selected_category.get('branch_id') or 0)
             if selected_branch_id and session.get('branch'):
                 cursor.execute("SELECT id FROM branches WHERE branch_name = %s LIMIT 1", (session.get('branch'),))
                 own_branch = cursor.fetchone() or {}
@@ -5121,11 +7264,13 @@ def manage_projects():
                 own_department = cursor.fetchone() or {}
                 department_id = int(own_department.get('id') or 0) or None
 
+        project_branch_id = branch_id or selected_branch_id or None
+
         cursor.execute(
             """
             INSERT INTO projects
-                (project_name, description, budget, manager_id, department_id, category_id, start_date, end_date, created_by, status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                (project_name, description, budget, manager_id, department_id, branch_id, category_id, start_date, end_date, created_by, status)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 project_name,
@@ -5133,6 +7278,7 @@ def manage_projects():
                 budget,
                 manager_id,
                 department_id,
+                project_branch_id,
                 category_id,
                 start_date,
                 end_date,
@@ -5148,8 +7294,9 @@ def manage_projects():
 
     cursor.execute(
         """
-        SELECT p.*,
+         SELECT p.*,
                d.department_name,
+             pb.branch_name as project_branch_name,
                c.category_name,
                COALESCE(c.requires_project, 1) as category_requires_project,
                b.branch_name as category_branch_name,
@@ -5161,6 +7308,7 @@ def manage_projects():
                COALESCE(es.total_spend, 0) as total_spend
         FROM projects p
         LEFT JOIN departments d ON d.id = p.department_id
+        LEFT JOIN branches pb ON pb.id = p.branch_id
         LEFT JOIN users u ON u.id = p.manager_id
         LEFT JOIN users cu ON cu.id = p.created_by
         LEFT JOIN expense_categories c ON c.id = p.category_id
@@ -5271,6 +7419,7 @@ def update_project(project_id):
     status = sanitize_input(request.form.get('status') or 'active').lower()
     budget_raw = (request.form.get('budget') or '0').strip()
     category_id_raw = (request.form.get('category_id') or '').strip()
+    manager_id_raw = (request.form.get('manager_id') or '').strip()
     start_date_raw = (request.form.get('start_date') or '').strip()
     end_date_raw = (request.form.get('end_date') or '').strip()
 
@@ -5296,8 +7445,12 @@ def update_project(project_id):
         return redirect(url_for('manage_projects'))
 
     category_id = int(category_id_raw) if category_id_raw.isdigit() else None
+    manager_id = int(manager_id_raw) if manager_id_raw.isdigit() else None
     start_date = parse_iso_date(start_date_raw)
     end_date = parse_iso_date(end_date_raw)
+    if manager_id is None:
+        flash('A line manager is required for every project.', 'danger')
+        return redirect(url_for('manage_projects'))
     if (start_date_raw and not start_date) or (end_date_raw and not end_date):
         flash('Project timeframe must use valid dates.', 'danger')
         return redirect(url_for('manage_projects'))
@@ -5306,6 +7459,20 @@ def update_project(project_id):
         return redirect(url_for('manage_projects'))
 
     cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute(
+        """
+        SELECT id, role, is_active
+        FROM users
+        WHERE id = %s
+        """,
+        (manager_id,),
+    )
+    manager_row = cursor.fetchone()
+    if not manager_row or not manager_row.get('is_active') or normalize_role(manager_row.get('role')) not in {'line_manager', 'manager'}:
+        flash('Selected line manager is invalid or inactive.', 'danger')
+        cursor.close()
+        return redirect(url_for('manage_projects'))
+
     if category_id is not None:
         cursor.execute(
             """
@@ -5332,10 +7499,11 @@ def update_project(project_id):
             budget = %s,
             status = %s,
             category_id = %s,
+            manager_id = %s,
             start_date = %s,
             end_date = %s
         WHERE id = %s
-    """, (description, budget, status, category_id, start_date, end_date, project_id))
+    """, (description, budget, status, category_id, manager_id, start_date, end_date, project_id))
     get_db_connection().commit()
     cursor.close()
 
@@ -5387,6 +7555,98 @@ def update_project_budget(project_id):
     return redirect(url_for('manage_projects'))
 
 
+def admin_organization_redirect(tab='branches'):
+    """Return to the unified Organization admin page."""
+    safe_tab = tab if tab in {'branches', 'departments', 'categories'} else 'branches'
+    return redirect(url_for('admin_organization', tab=safe_tab))
+
+
+def load_organization_master_data():
+    """Load branches, departments, categories, and managers for admin Organization hub."""
+    ensure_project_governance_schema()
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+
+    cursor.execute(
+        """
+        SELECT id, branch_name, status, created_at
+        FROM branches
+        ORDER BY branch_name ASC
+        """
+    )
+    branches = cursor.fetchall()
+
+    cursor.execute(
+        """
+        SELECT d.id,
+               d.department_name,
+               d.budget,
+               d.status,
+               d.manager_id,
+               d.branch_id,
+               b.branch_name,
+               TRIM(CONCAT(COALESCE(m.username, ''), ' ', COALESCE(m.surname, ''))) AS manager_name
+        FROM departments d
+        LEFT JOIN branches b ON b.id = d.branch_id
+        LEFT JOIN users m ON m.id = d.manager_id
+        ORDER BY d.department_name ASC
+        """
+    )
+    departments = cursor.fetchall()
+
+    cursor.execute(
+        """
+        SELECT c.id,
+               c.category_name,
+               c.description,
+               c.requires_project,
+               c.line_manager_id,
+               c.branch_id,
+               c.status,
+               b.branch_name,
+               TRIM(CONCAT(COALESCE(u.username, ''), ' ', COALESCE(u.surname, ''))) AS line_manager_name
+        FROM expense_categories c
+        LEFT JOIN branches b ON b.id = c.branch_id
+        LEFT JOIN users u ON u.id = c.line_manager_id
+        ORDER BY c.category_name ASC
+        """
+    )
+    categories = cursor.fetchall()
+
+    cursor.execute(
+        """
+        SELECT id, username, surname, role, department
+        FROM users
+        WHERE role IN ('line_manager', 'finance_manager', 'administrator', 'manager')
+          AND is_active = TRUE
+        ORDER BY username ASC
+        """
+    )
+    line_managers = cursor.fetchall()
+    cursor.close()
+    return branches, departments, categories, line_managers
+
+
+@app.route('/admin/organization')
+@login_required
+@role_required('administrator')
+def admin_organization():
+    """Unified admin hub for branches, departments, and expense categories."""
+    tab = (request.args.get('tab') or 'branches').strip().lower()
+    if tab not in {'branches', 'departments', 'categories'}:
+        tab = 'branches'
+
+    branches, departments, categories, line_managers = load_organization_master_data()
+    audit_log('VIEW', 'admin_organization', f'Opened organization hub ({tab})')
+    return render_template(
+        'admin_organization.html',
+        active_tab=tab,
+        branches=branches,
+        departments=departments,
+        categories=categories,
+        line_managers=line_managers,
+    )
+
+
 @app.route('/admin/master-data/branches', methods=['POST'])
 @login_required
 @role_required('administrator')
@@ -5397,7 +7657,7 @@ def create_branch():
     branch_name = sanitize_input(request.form.get('branch_name') or '')
     if not branch_name:
         flash('Branch name is required.', 'danger')
-        return redirect(url_for('manage_projects'))
+        return admin_organization_redirect('branches')
 
     cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
     cursor.execute(
@@ -5413,7 +7673,138 @@ def create_branch():
 
     audit_log('CREATE', 'branch', f'Created or reactivated branch: {branch_name}')
     flash('Branch saved successfully.', 'success')
-    return redirect(url_for('manage_projects'))
+    return admin_organization_redirect('branches')
+
+
+@app.route('/admin/master-data/branches/<int:branch_id>/update', methods=['POST'])
+@login_required
+@role_required('administrator')
+def update_branch(branch_id):
+    """Update branch name or status."""
+    ensure_project_governance_schema()
+    branch_name = sanitize_input(request.form.get('branch_name') or '')
+    status = sanitize_input(request.form.get('status') or 'active').lower()
+    if not branch_name:
+        flash('Branch name is required.', 'danger')
+        return admin_organization_redirect('branches')
+    if status not in {'active', 'inactive'}:
+        flash('Invalid branch status.', 'danger')
+        return admin_organization_redirect('branches')
+
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute(
+        """
+        UPDATE branches
+        SET branch_name = %s, status = %s
+        WHERE id = %s
+        """,
+        (branch_name, status, branch_id),
+    )
+    if cursor.rowcount <= 0:
+        cursor.close()
+        flash('Branch not found.', 'danger')
+        return admin_organization_redirect('branches')
+    get_db_connection().commit()
+    cursor.close()
+    audit_log('UPDATE', 'branch', f'Updated branch {branch_id}: {branch_name} ({status})')
+    flash('Branch updated.', 'success')
+    return admin_organization_redirect('branches')
+
+
+@app.route('/admin/master-data/departments', methods=['POST'])
+@login_required
+@role_required('administrator')
+def create_department():
+    """Create or reactivate a department."""
+    ensure_project_governance_schema()
+    department_name = sanitize_input(request.form.get('department_name') or '')
+    budget_raw = (request.form.get('budget') or '0').strip()
+    branch_id_raw = (request.form.get('branch_id') or '').strip()
+    manager_id_raw = (request.form.get('manager_id') or '').strip()
+
+    if not department_name:
+        flash('Department name is required.', 'danger')
+        return admin_organization_redirect('departments')
+
+    try:
+        budget = float(budget_raw or 0)
+    except ValueError:
+        flash('Department budget must be a number.', 'danger')
+        return admin_organization_redirect('departments')
+
+    branch_id = int(branch_id_raw) if branch_id_raw.isdigit() else None
+    manager_id = int(manager_id_raw) if manager_id_raw.isdigit() else None
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute(
+        """
+        INSERT INTO departments (department_name, budget, branch_id, manager_id, status)
+        VALUES (%s, %s, %s, %s, 'active')
+        ON DUPLICATE KEY UPDATE
+            budget = VALUES(budget),
+            branch_id = VALUES(branch_id),
+            manager_id = VALUES(manager_id),
+            status = 'active',
+            updated_at = NOW()
+        """,
+        (department_name, budget, branch_id, manager_id),
+    )
+    get_db_connection().commit()
+    cursor.close()
+    audit_log('CREATE', 'department', f'Created or updated department: {department_name}')
+    flash('Department saved successfully.', 'success')
+    return admin_organization_redirect('departments')
+
+
+@app.route('/admin/master-data/departments/<int:department_id>/update', methods=['POST'])
+@login_required
+@role_required('administrator')
+def update_department(department_id):
+    """Update department details."""
+    ensure_project_governance_schema()
+    department_name = sanitize_input(request.form.get('department_name') or '')
+    budget_raw = (request.form.get('budget') or '0').strip()
+    branch_id_raw = (request.form.get('branch_id') or '').strip()
+    manager_id_raw = (request.form.get('manager_id') or '').strip()
+    status = sanitize_input(request.form.get('status') or 'active').lower()
+
+    if not department_name:
+        flash('Department name is required.', 'danger')
+        return admin_organization_redirect('departments')
+    if status not in {'active', 'inactive'}:
+        flash('Invalid department status.', 'danger')
+        return admin_organization_redirect('departments')
+
+    try:
+        budget = float(budget_raw or 0)
+    except ValueError:
+        flash('Department budget must be a number.', 'danger')
+        return admin_organization_redirect('departments')
+
+    branch_id = int(branch_id_raw) if branch_id_raw.isdigit() else None
+    manager_id = int(manager_id_raw) if manager_id_raw.isdigit() else None
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute(
+        """
+        UPDATE departments
+        SET department_name = %s,
+            budget = %s,
+            branch_id = %s,
+            manager_id = %s,
+            status = %s,
+            updated_at = NOW()
+        WHERE id = %s
+        """,
+        (department_name, budget, branch_id, manager_id, status, department_id),
+    )
+    if cursor.rowcount <= 0:
+        cursor.close()
+        flash('Department not found.', 'danger')
+        return admin_organization_redirect('departments')
+    get_db_connection().commit()
+    cursor.close()
+    audit_log('UPDATE', 'department', f'Updated department {department_id}: {department_name}')
+    flash('Department updated.', 'success')
+    return admin_organization_redirect('departments')
 
 
 @app.route('/admin/master-data/categories', methods=['POST'])
@@ -5431,7 +7822,7 @@ def create_expense_category():
 
     if not category_name:
         flash('Category name is required.', 'danger')
-        return redirect(url_for('manage_projects'))
+        return admin_organization_redirect('categories')
 
     requires_project = 1 if requires_project_raw == '1' else 0
     branch_id = int(branch_id_raw) if branch_id_raw.isdigit() else None
@@ -5443,7 +7834,7 @@ def create_expense_category():
         if not cursor.fetchone():
             cursor.close()
             flash('Selected branch does not exist.', 'danger')
-            return redirect(url_for('manage_projects'))
+            return admin_organization_redirect('categories')
 
     if line_manager_id is not None:
         cursor.execute(
@@ -5460,7 +7851,7 @@ def create_expense_category():
         if not cursor.fetchone():
             cursor.close()
             flash('Selected line manager is invalid or inactive.', 'danger')
-            return redirect(url_for('manage_projects'))
+            return admin_organization_redirect('categories')
 
     cursor.execute(
         """
@@ -5481,7 +7872,7 @@ def create_expense_category():
 
     audit_log('CREATE', 'expense_category', f'Created or updated category: {category_name}')
     flash('Category saved successfully.', 'success')
-    return redirect(url_for('manage_projects'))
+    return admin_organization_redirect('categories')
 
 
 @app.route('/admin/master-data/categories/<int:category_id>/update', methods=['POST'])
@@ -5491,6 +7882,8 @@ def update_expense_category(category_id):
     """Update category ownership, branch mapping, and behavior."""
     ensure_project_governance_schema()
 
+    category_name = sanitize_input(request.form.get('category_name') or '')
+    description = sanitize_input(request.form.get('description') or '')
     branch_id_raw = (request.form.get('branch_id') or '').strip()
     line_manager_id_raw = (request.form.get('line_manager_id') or '').strip()
     requires_project_raw = (request.form.get('requires_project') or '1').strip()
@@ -5500,9 +7893,13 @@ def update_expense_category(category_id):
     line_manager_id = int(line_manager_id_raw) if line_manager_id_raw.isdigit() else None
     requires_project = 1 if requires_project_raw == '1' else 0
 
+    if not category_name:
+        flash('Category name is required.', 'danger')
+        return admin_organization_redirect('categories')
+
     if status not in ['active', 'inactive']:
         flash('Invalid category status.', 'danger')
-        return redirect(url_for('manage_projects'))
+        return admin_organization_redirect('categories')
 
     cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
 
@@ -5511,7 +7908,7 @@ def update_expense_category(category_id):
         if not cursor.fetchone():
             cursor.close()
             flash('Selected branch does not exist.', 'danger')
-            return redirect(url_for('manage_projects'))
+            return admin_organization_redirect('categories')
 
     if line_manager_id is not None:
         cursor.execute(
@@ -5528,30 +7925,32 @@ def update_expense_category(category_id):
         if not cursor.fetchone():
             cursor.close()
             flash('Selected line manager is invalid or inactive.', 'danger')
-            return redirect(url_for('manage_projects'))
+            return admin_organization_redirect('categories')
 
     cursor.execute(
         """
         UPDATE expense_categories
-        SET line_manager_id = %s,
+        SET category_name = %s,
+            description = %s,
+            line_manager_id = %s,
             branch_id = %s,
             requires_project = %s,
             status = %s,
             updated_at = NOW()
         WHERE id = %s
         """,
-        (line_manager_id, branch_id, requires_project, status, category_id),
+        (category_name, description, line_manager_id, branch_id, requires_project, status, category_id),
     )
     if cursor.rowcount <= 0:
         cursor.close()
         flash('Category not found.', 'danger')
-        return redirect(url_for('manage_projects'))
+        return admin_organization_redirect('categories')
 
     get_db_connection().commit()
     cursor.close()
-    audit_log('UPDATE', 'expense_category', f'Updated governance for category {category_id}')
-    flash('Category governance updated.', 'success')
-    return redirect(url_for('manage_projects'))
+    audit_log('UPDATE', 'expense_category', f'Updated category {category_id}: {category_name}')
+    flash('Category updated.', 'success')
+    return admin_organization_redirect('categories')
 
 # ============================================================================
 # AUDIT LOG VIEWING (Admin only)
@@ -5559,7 +7958,7 @@ def update_expense_category(category_id):
 
 @app.route('/audit-logs')
 @login_required
-@role_required('audit_officer', 'administrator')
+@role_required('administrator')
 def view_audit_logs():
     """View audit logs for compliance and security oversight."""
     cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
@@ -5569,28 +7968,45 @@ def view_audit_logs():
     page = request.args.get('page', 1, type=int)
     per_page = 50
     offset = (page - 1) * per_page
+
+    suspicious_only = str(request.args.get('suspicious', '')).strip().lower() in {'1', 'true', 'yes', 'y'}
+    suspicious_placeholders = ', '.join(['%s'] * len(SUSPICIOUS_AUDIT_ACTIONS))
+
+    if suspicious_only:
+        suspicious_filter = f"WHERE al.action IN ({suspicious_placeholders})"
+        log_params = list(SUSPICIOUS_AUDIT_ACTIONS)
+    else:
+        suspicious_filter = ''
+        log_params = []
+
+    log_params.extend(SUSPICIOUS_AUDIT_ACTIONS)
+    log_params.extend([per_page, offset])
     
     if attendance_ready:
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT al.*, 
+                   CASE WHEN al.action IN ({suspicious_placeholders}) THEN 1 ELSE 0 END as is_suspicious,
                    CASE WHEN aae.audit_log_id IS NULL THEN 0 ELSE 1 END as attended,
                    aae.attended_by,
                    aae.attended_at
             FROM audit_logs al
             LEFT JOIN audit_attendance_events aae ON aae.audit_log_id = al.id
-            ORDER BY al.timestamp DESC
+            {suspicious_filter}
+            ORDER BY is_suspicious DESC, al.timestamp DESC
             LIMIT %s OFFSET %s
-        """, (per_page, offset))
+        """, log_params)
     else:
-        cursor.execute("""
-            SELECT * FROM audit_logs
-            ORDER BY timestamp DESC
+        cursor.execute(f"""
+            SELECT al.*, 
+                   CASE WHEN al.action IN ({suspicious_placeholders}) THEN 1 ELSE 0 END as is_suspicious
+            FROM audit_logs al
+            {suspicious_filter}
+            ORDER BY is_suspicious DESC, al.timestamp DESC
             LIMIT %s OFFSET %s
-        """, (per_page, offset))
+        """, log_params)
     logs = cursor.fetchall()
 
     unattended_suspicious_count = 0
-    suspicious_placeholders = ', '.join(['%s'] * len(SUSPICIOUS_AUDIT_ACTIONS))
     if attendance_ready:
         cursor.execute(f"""
             SELECT COUNT(*) as total
@@ -5609,9 +8025,12 @@ def view_audit_logs():
         """, SUSPICIOUS_AUDIT_ACTIONS)
     unattended_row = cursor.fetchone() or {'total': 0}
     unattended_suspicious_count = int(unattended_row.get('total') or 0)
-    
-    cursor.execute("SELECT COUNT(*) as total FROM audit_logs")
-    total = cursor.fetchone()['total']
+
+    if suspicious_only:
+        cursor.execute(f"SELECT COUNT(*) as total FROM audit_logs WHERE action IN ({suspicious_placeholders})", SUSPICIOUS_AUDIT_ACTIONS)
+    else:
+        cursor.execute("SELECT COUNT(*) as total FROM audit_logs")
+    total = (cursor.fetchone() or {}).get('total', 0)
     
     audit_log('VIEW', 'audit_logs', 'Accessed audit logs')
     cursor.close()
@@ -5623,12 +8042,13 @@ def view_audit_logs():
         total_pages=(total + per_page - 1) // per_page,
         unattended_suspicious_count=unattended_suspicious_count,
         attendance_ready=attendance_ready,
+        suspicious_only=suspicious_only,
     )
 
 
 @app.route('/audit-logs/attend-suspicious', methods=['POST'])
 @login_required
-@role_required('audit_officer', 'administrator')
+@role_required('administrator')
 def attend_suspicious_audit_logs():
     """Record append-only attendance events for suspicious alerts."""
     if not ensure_audit_attendance_schema():
@@ -5658,12 +8078,12 @@ def attend_suspicious_audit_logs():
         flash(f'{updated_rows} suspicious activities marked as attended.', 'success')
     else:
         flash('No unattended suspicious activities found.', 'info')
-    return redirect(url_for('view_audit_logs'))
+    return redirect(url_for('view_audit_logs', suspicious=1))
 
 
 @app.route('/audit-logs/financial')
 @login_required
-@role_required('audit_officer', 'administrator')
+@role_required('administrator')
 def view_financial_audit():
     """Provide financial-audit analytics for anomaly and budget checks."""
     ensure_project_governance_schema()
@@ -5737,7 +8157,7 @@ def view_financial_audit():
         ORDER BY e.amount DESC, e.created_at DESC
         LIMIT 20
         """,
-        (FINANCE_APPROVAL_THRESHOLD * 2, FINANCE_APPROVAL_THRESHOLD),
+        (get_effective_finance_approval_threshold() * 2, get_effective_finance_approval_threshold()),
     )
     anomaly_expenses = cursor.fetchall()
 
@@ -5777,6 +8197,42 @@ def view_financial_audit():
     )
     missing_receipts = cursor.fetchone() or {'total': 0, 'total_amount': 0}
 
+    cursor.execute(
+        """
+        SELECT COALESCE(u.username, 'Unknown') as employee,
+               COALESCE(u.department, 'Unassigned') as department,
+               COUNT(*) as request_count,
+               COALESCE(SUM(e.amount), 0) as total_amount,
+               MAX(e.created_at) as last_request
+        FROM expenses e
+        LEFT JOIN users u ON u.id = e.user_id
+        WHERE e.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+        GROUP BY e.user_id
+        ORDER BY request_count DESC, total_amount DESC
+        LIMIT 10
+        """
+    )
+    frequent_submitters = cursor.fetchall()
+
+    split_threshold = get_effective_finance_approval_threshold() * 0.8
+    cursor.execute(
+        """
+        SELECT COALESCE(u.username, 'Unknown') as employee,
+               e.expense_date,
+               COUNT(*) as request_count,
+               COALESCE(SUM(e.amount), 0) as total_amount
+        FROM expenses e
+        LEFT JOIN users u ON u.id = e.user_id
+        WHERE e.amount >= %s
+        GROUP BY e.user_id, e.expense_date
+        HAVING COUNT(*) >= 2
+        ORDER BY total_amount DESC
+        LIMIT 10
+        """,
+        (split_threshold,),
+    )
+    split_transactions = cursor.fetchall()
+
     total_budget = round(sum(float(item.get('budget') or 0) for item in project_audit), 2)
     total_committed = round(sum(float(item.get('committed') or 0) for item in project_audit), 2)
     over_budget_projects = sum(1 for item in project_audit if item.get('is_over_budget'))
@@ -5792,6 +8248,9 @@ def view_financial_audit():
         duplicate_clusters=duplicate_clusters,
         overdue_pending=overdue_pending,
         missing_receipts=missing_receipts,
+        frequent_submitters=frequent_submitters,
+        split_transactions=split_transactions,
+        split_threshold=split_threshold,
         total_budget=total_budget,
         total_committed=total_committed,
         over_budget_projects=over_budget_projects,
@@ -5801,21 +8260,261 @@ def view_financial_audit():
 # USER MANAGEMENT (Admin only)
 # ============================================================================
 
+REQUIRED_ASSIGNMENT_ROLES = {'employee', 'line_manager', 'finance_manager'}
+
+
+def role_requires_assignments(role):
+    return normalize_role(role) in REQUIRED_ASSIGNMENT_ROLES
+
+
+def validate_assignment_requirements(role, department, assigned_project_count, line_manager_id):
+    missing = []
+    if role_requires_assignments(role):
+        if not department:
+            missing.append('department')
+        if assigned_project_count <= 0:
+            missing.append('at least one project')
+        if not line_manager_id:
+            missing.append('line manager')
+    return missing
+
+@app.route('/admin/users/create', methods=['POST'])
+@login_required
+@role_required('administrator')
+def admin_create_user():
+    """Create a user account directly (administrator only)."""
+    ensure_project_governance_schema()
+    username = sanitize_input(request.form.get('username'))
+    surname = sanitize_input(request.form.get('surname'))
+    email = sanitize_input(request.form.get('email'))
+    password = request.form.get('password') or ''
+    role = normalize_role(sanitize_input(request.form.get('role') or 'employee'))
+    department = sanitize_input(request.form.get('department') or '') or None
+    branch = sanitize_input(request.form.get('branch') or '') or None
+    line_manager_id_raw = (request.form.get('line_manager_id') or '').strip()
+    project_ids_raw = request.form.getlist('project_ids')
+    line_manager_id = int(line_manager_id_raw) if line_manager_id_raw.isdigit() else None
+    activate_now = request.form.get('activate_now') == 'on'
+
+    if role not in {'employee', 'line_manager', 'finance_manager', 'administrator'}:
+        flash('Invalid role selected.', 'danger')
+        return redirect(url_for('manage_users'))
+    if not username or not email or not password:
+        flash('Username, email, and password are required.', 'danger')
+        return redirect(url_for('manage_users'))
+    if not validate_email(email):
+        flash('Invalid email format.', 'danger')
+        return redirect(url_for('manage_users'))
+
+    is_strong, message = validate_password(password)
+    if not is_strong:
+        flash(message, 'danger')
+        return redirect(url_for('manage_users'))
+
+    missing = validate_assignment_requirements(
+        role,
+        department,
+        len([pid for pid in project_ids_raw if str(pid).isdigit()]),
+        line_manager_id,
+    )
+    if missing:
+        flash(f'New {ROLE_LABELS.get(role, role)} accounts require: {", ".join(missing)}.', 'danger')
+        return redirect(url_for('manage_users'))
+
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute('SELECT id FROM users WHERE email = %s LIMIT 1', (email,))
+    if cursor.fetchone():
+        cursor.close()
+        flash('Email already exists.', 'danger')
+        return redirect(url_for('manage_users'))
+
+    hashed_password = hash_password(password)
+    ensure_user_security_schema()
+    cursor.execute(
+        """
+        INSERT INTO users
+          (username, surname, email, password, role, department, branch, line_manager_id,
+           status, is_active, created_at, password_changed_at, must_change_password)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            username,
+            surname or None,
+            email,
+            hashed_password,
+            role,
+            department,
+            branch,
+            line_manager_id,
+            'active' if activate_now else 'inactive',
+            bool(activate_now),
+            datetime.now(),
+            datetime.now(),
+            1 if activate_now else 0,
+        ),
+    )
+    user_id = cursor.lastrowid
+    get_db_connection().commit()
+
+    replace_user_project_assignments(
+        user_id,
+        project_ids_raw,
+        assigned_by=int(session.get('id') or 0) or None,
+    )
+    record_consent(user_id, 'terms_and_data_processing', True)
+    audit_log('CREATE', 'user_account', f'Administrator created user {username} ({email})')
+
+    if activate_now:
+        sent, send_error = notify_user_account_activated_with_credentials(email, username, password)
+        if sent:
+            flash(
+                f'User {username} created and activated. Sign-in details were emailed to {email}. '
+                'They must set a new password on first login.',
+                'success',
+            )
+        else:
+            flash(
+                f'User {username} created, but the activation email could not be sent ({send_error}).',
+                'warning',
+            )
+    else:
+        flash(f'User {username} created successfully (inactive until activated).', 'success')
+    cursor.close()
+    return redirect(url_for('manage_users'))
+
+
 @app.route('/admin/users')
 @login_required
 @role_required('administrator')
 def manage_users():
     """Manage users (admin only)"""
+    ensure_project_governance_schema()
     cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
-    cursor.execute("SELECT * FROM users ORDER BY created_at DESC")
+    cursor.execute(
+        """
+        SELECT id, username, surname, email, password, role, department, branch,
+               project_id, line_manager_id, status, is_active, phone_number,
+               created_at, last_login
+        FROM users
+        ORDER BY created_at DESC
+        """
+    )
     users = cursor.fetchall()
+    cursor.execute("SELECT id, department_name FROM departments ORDER BY department_name")
+    departments = cursor.fetchall()
+    cursor.execute("SELECT id, project_name FROM projects WHERE status = 'active' ORDER BY project_name")
+    projects = cursor.fetchall()
+    cursor.execute("SELECT branch_name FROM branches WHERE status = 'active' ORDER BY branch_name")
+    branches = cursor.fetchall()
+    ensure_user_projects_schema()
+    cursor.execute("SELECT user_id, project_id FROM user_projects ORDER BY user_id, project_id")
+    user_project_map = {}
+    for row in cursor.fetchall():
+        uid = int(row.get('user_id') or 0)
+        pid = int(row.get('project_id') or 0)
+        if uid > 0 and pid > 0:
+            user_project_map.setdefault(uid, []).append(pid)
+    cursor.execute(
+        """
+        SELECT id, username, surname, role, department
+        FROM users
+        WHERE role IN ('administrator', 'line_manager', 'finance_manager')
+        ORDER BY username
+        """
+    )
+    managers = cursor.fetchall()
     for user in users:
         user['phone_number'] = decrypt_sensitive_value(user.get('phone_number'))
     
     audit_log('VIEW', 'users_list', 'Accessed user management')
     cursor.close()
     
-    return render_template('manage_users.html', users=users)
+    return render_template(
+        'manage_users.html',
+        users=users,
+        departments=departments,
+        projects=projects,
+        managers=managers,
+        branches=branches,
+        user_project_map=user_project_map,
+    )
+
+
+@app.route('/admin/users/<int:user_id>/assignments', methods=['POST'])
+@login_required
+@role_required('administrator')
+def update_user_assignments(user_id):
+    """Update department, project, branch, and line-manager assignments for a user."""
+    ensure_project_governance_schema()
+    department = sanitize_input(request.form.get('department') or '') or None
+    branch = sanitize_input(request.form.get('branch') or '') or None
+    project_ids_raw = request.form.getlist('project_ids')
+    line_manager_id_raw = (request.form.get('line_manager_id') or '').strip()
+    line_manager_id = int(line_manager_id_raw) if line_manager_id_raw.isdigit() else None
+
+    if line_manager_id == user_id:
+        flash('A user cannot be their own line manager.', 'danger')
+        return redirect(url_for('manage_users'))
+
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute("SELECT id, username, email, role FROM users WHERE id = %s", (user_id,))
+    user = cursor.fetchone()
+    if not user:
+        flash('User not found.', 'danger')
+        cursor.close()
+        return redirect(url_for('manage_users'))
+
+    missing = validate_assignment_requirements(
+        user.get('role'),
+        department,
+        len([pid for pid in project_ids_raw if str(pid).isdigit()]),
+        line_manager_id,
+    )
+    if missing:
+        role_name = ROLE_LABELS.get(normalize_role(user.get('role')), 'User')
+        missing_label = ', '.join(missing)
+        flash(f'{role_name} accounts require {missing_label}.', 'danger')
+        cursor.close()
+        return redirect(url_for('manage_users'))
+
+    try:
+        assigned_ids = replace_user_project_assignments(
+            user_id,
+            project_ids_raw,
+            assigned_by=int(session.get('id') or 0) or None,
+        )
+    except Exception:
+        flash('Unable to save project assignments.', 'danger')
+        cursor.close()
+        return redirect(url_for('manage_users'))
+
+    if line_manager_id is not None:
+        cursor.execute("SELECT id, role FROM users WHERE id = %s", (line_manager_id,))
+        manager = cursor.fetchone()
+        if not manager or normalize_role(manager.get('role')) not in {'line_manager', 'finance_manager', 'administrator'}:
+            flash('Selected line manager is not a valid manager account.', 'danger')
+            cursor.close()
+            return redirect(url_for('manage_users'))
+
+    cursor.execute(
+        """
+        UPDATE users
+        SET department = %s,
+            branch = %s,
+            line_manager_id = %s
+        WHERE id = %s
+        """,
+        (department, branch, line_manager_id, user_id),
+    )
+    get_db_connection().commit()
+    audit_log(
+        'UPDATE',
+        'user_assignments',
+        f"Updated assignments for user {user.get('username')} ({user_id}); projects={assigned_ids}",
+    )
+    flash('User assignments updated successfully.', 'success')
+    cursor.close()
+    return redirect(url_for('manage_users'))
 
 @app.route('/admin/users/<int:user_id>/change-role', methods=['POST'])
 @login_required
@@ -5825,15 +8524,34 @@ def change_user_role(user_id):
     new_role = sanitize_input(request.form.get('role'))
     new_role = normalize_role(new_role)
     
-    if new_role not in ['employee', 'line_manager', 'finance_manager', 'administrator', 'audit_officer']:
+    if new_role not in ['employee', 'line_manager', 'finance_manager', 'administrator']:
         flash('Invalid role', 'danger')
         return redirect(url_for('manage_users'))
     
     cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
-    cursor.execute("SELECT username, email, role FROM users WHERE id = %s", (user_id,))
+    cursor.execute(
+        """
+        SELECT username, email, role, department, project_id, line_manager_id
+        FROM users
+        WHERE id = %s
+        """,
+        (user_id,)
+    )
     user = cursor.fetchone()
     if not user:
         flash('User not found.', 'danger')
+        cursor.close()
+        return redirect(url_for('manage_users'))
+
+    missing = validate_assignment_requirements(
+        new_role,
+        user.get('department'),
+        len(get_user_project_ids(user_id)),
+        user.get('line_manager_id'),
+    )
+    if missing:
+        missing_label = ', '.join(missing)
+        flash(f'Assign {missing_label} before changing to {ROLE_LABELS.get(new_role, new_role)}.', 'danger')
         cursor.close()
         return redirect(url_for('manage_users'))
 
@@ -5857,23 +8575,32 @@ def admin_reset_user_password(user_id):
         flash('Use your profile page to change your own password.', 'warning')
         return redirect(url_for('manage_users'))
 
-    temp_password = f"Temp@{uuid4().hex[:6]}1"
-    hashed_password = hash_password(temp_password)
-
     cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
-    cursor.execute("SELECT username FROM users WHERE id = %s", (user_id,))
+    cursor.execute("SELECT username, email FROM users WHERE id = %s", (user_id,))
     user = cursor.fetchone()
     if not user:
         flash('User not found.', 'danger')
         cursor.close()
         return redirect(url_for('manage_users'))
 
-    cursor.execute("UPDATE users SET password = %s WHERE id = %s", (hashed_password, user_id))
+    temp_password = assign_user_temporary_password(cursor, user_id)
     get_db_connection().commit()
     cursor.close()
 
     audit_log('PASSWORD_RESET', 'user_account', f"Administrator reset password for user {user.get('username')} ({user_id})")
-    flash(f"Temporary password for {user.get('username')}: {temp_password}", 'warning')
+    sent, send_error = notify_user_temporary_password_reset(
+        user.get('email'),
+        user.get('username'),
+        temp_password,
+    )
+    if sent:
+        flash(
+            f"Temporary password emailed to {user.get('email')}. "
+            f"{user.get('username')} must change it on first sign-in.",
+            'success',
+        )
+    else:
+        flash(f'Password was reset but email could not be sent ({send_error}). Contact the user directly.', 'warning')
     return redirect(url_for('manage_users'))
 
 
@@ -5887,7 +8614,14 @@ def toggle_user_active(user_id):
         return redirect(url_for('manage_users'))
 
     cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
-    cursor.execute("SELECT is_active, username, email FROM users WHERE id = %s", (user_id,))
+    cursor.execute(
+        """
+        SELECT is_active, username, email, role, department, project_id, line_manager_id
+        FROM users
+        WHERE id = %s
+        """,
+        (user_id,)
+    )
     user = cursor.fetchone()
     if not user:
         flash('User not found.', 'danger')
@@ -5895,14 +8629,50 @@ def toggle_user_active(user_id):
         return redirect(url_for('manage_users'))
 
     new_status = not bool(user.get('is_active'))
+    if new_status:
+        missing = validate_assignment_requirements(
+            user.get('role'),
+            user.get('department'),
+            user.get('project_id'),
+            user.get('line_manager_id'),
+        )
+        if missing:
+            role_name = ROLE_LABELS.get(normalize_role(user.get('role')), 'User')
+            missing_label = ', '.join(missing)
+            flash(f'Assign {missing_label} before activating this {role_name} account.', 'danger')
+            cursor.close()
+            return redirect(url_for('manage_users'))
     status_value = 'active' if new_status else 'inactive'
     cursor.execute("UPDATE users SET is_active = %s, status = %s WHERE id = %s", (new_status, status_value, user_id))
-    get_db_connection().commit()
 
-    action = 'ACTIVATE_USER' if new_status else 'DEACTIVATE_USER'
-    audit_log(action, 'user_account', f"Changed active status for user {user.get('username')} ({user_id})")
-    notify_user_account_status_change(user.get('email'), user.get('username'), new_status)
-    flash('User status updated successfully.', 'success')
+    if new_status:
+        temp_password = assign_user_temporary_password(cursor, user_id)
+        get_db_connection().commit()
+        action = 'ACTIVATE_USER'
+        audit_log(action, 'user_account', f"Activated user {user.get('username')} ({user_id}) with temporary credentials")
+        sent, send_error = notify_user_account_activated_with_credentials(
+            user.get('email'),
+            user.get('username'),
+            temp_password,
+        )
+        if sent:
+            flash(
+                f"Account activated. A temporary password was emailed to {user.get('email')}. "
+                'The user must set a new password on first sign-in.',
+                'success',
+            )
+        else:
+            flash(
+                f'Account activated but email failed ({send_error}). Use Reset Password to resend credentials.',
+                'warning',
+            )
+    else:
+        get_db_connection().commit()
+        action = 'DEACTIVATE_USER'
+        audit_log(action, 'user_account', f"Changed active status for user {user.get('username')} ({user_id})")
+        notify_user_account_status_change(user.get('email'), user.get('username'), new_status)
+        flash('User deactivated successfully.', 'success')
+
     cursor.close()
     return redirect(url_for('manage_users'))
 
@@ -5923,13 +8693,173 @@ def delete_user(user_id):
         flash('User not found.', 'danger')
         cursor.close()
         return redirect(url_for('manage_users'))
-
-    cursor.execute("DELETE FROM users WHERE id = %s", (user_id,))
-    get_db_connection().commit()
-    audit_log('DELETE_USER', 'user_account', f"Deleted user {user.get('username')} ({user_id})")
-    flash('User account deleted successfully.', 'success')
     cursor.close()
+
+    if execute_user_account_deletion(user_id, initiated_by='admin_manual'):
+        audit_log('DELETE_USER', 'user_account', f"Deleted user {user.get('username')} ({user_id})")
+        flash('User account deleted successfully.', 'success')
+    else:
+        flash('Unable to delete user account.', 'danger')
     return redirect(url_for('manage_users'))
+
+
+def execute_user_account_deletion(user_id, initiated_by='admin'):
+    """Remove or anonymize user-linked records, then delete the account."""
+    cursor = None
+    try:
+        cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+        cursor.execute("SELECT id, email, username FROM users WHERE id = %s LIMIT 1", (user_id,))
+        user = cursor.fetchone()
+        if not user:
+            return False
+
+        cursor.execute("SELECT id, receipt_path FROM expenses WHERE user_id = %s", (user_id,))
+        expense_rows = cursor.fetchall()
+        expense_ids = [int(row.get('id') or 0) for row in expense_rows if int(row.get('id') or 0) > 0]
+        if expense_ids:
+            placeholders = ', '.join(['%s'] * len(expense_ids))
+            cursor.execute(f"DELETE FROM receipts WHERE expense_id IN ({placeholders})", tuple(expense_ids))
+            cursor.execute(f"DELETE FROM expenses WHERE id IN ({placeholders})", tuple(expense_ids))
+
+        for row in expense_rows:
+            receipt_path = row.get('receipt_path')
+            if not receipt_path:
+                continue
+            absolute_path = resolve_receipt_path(receipt_path)
+            if absolute_path and os.path.exists(absolute_path):
+                try:
+                    os.remove(absolute_path)
+                except OSError:
+                    pass
+
+        cursor.execute("DELETE FROM user_projects WHERE user_id = %s", (user_id,))
+        cursor.execute("DELETE FROM privacy_requests WHERE user_id = %s", (user_id,))
+        cursor.execute("DELETE FROM consent_logs WHERE user_id = %s", (user_id,))
+        cursor.execute("DELETE FROM data_access_logs WHERE accessing_user_id = %s", (user_id,))
+        cursor.execute("DELETE FROM communication_reads WHERE user_id = %s", (user_id,))
+        cursor.execute("DELETE FROM communication_message_recipients WHERE user_id = %s", (user_id,))
+        cursor.execute("UPDATE communication_messages SET sender_id = NULL WHERE sender_id = %s", (user_id,))
+        cursor.execute(
+            "UPDATE user_sessions SET terminated_at = %s WHERE user_id = %s AND terminated_at IS NULL",
+            (datetime.now(), user_id),
+        )
+        if user.get('email'):
+            cursor.execute("DELETE FROM login_attempts WHERE email = %s", (user.get('email'),))
+        cursor.execute("DELETE FROM users WHERE id = %s", (user_id,))
+        get_db_connection().commit()
+        audit_logger.info(
+            f"Account deletion completed for user {user_id} ({user.get('email')}) via {initiated_by}"
+        )
+        return True
+    except Exception as exc:
+        try:
+            get_db_connection().rollback()
+        except Exception:
+            pass
+        audit_logger.error(f"Account deletion failed for user {user_id}: {exc}")
+        return False
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+@app.route('/admin/privacy-requests')
+@login_required
+@role_required('administrator')
+def admin_privacy_requests():
+    """Review privacy export/deletion requests (PRIV-04 workflow)."""
+    if not ensure_privacy_request_schema():
+        flash('Privacy request module is unavailable.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute(
+        """
+        SELECT pr.id,
+               pr.user_id,
+               pr.request_type,
+               pr.status,
+               pr.note,
+               pr.requested_at,
+               pr.completed_at,
+               u.username,
+               u.surname,
+               u.email
+        FROM privacy_requests pr
+        JOIN users u ON u.id = pr.user_id
+        ORDER BY pr.requested_at DESC
+        LIMIT 100
+        """
+    )
+    requests = cursor.fetchall()
+    cursor.close()
+    audit_log('VIEW', 'privacy_requests', 'Administrator reviewed privacy request queue')
+    return render_template('admin_privacy_requests.html', privacy_requests=requests)
+
+
+@app.route('/admin/privacy-requests/<int:request_id>/complete-delete', methods=['POST'])
+@login_required
+@role_required('administrator')
+def complete_privacy_deletion(request_id):
+    """Approve and execute a submitted account deletion request."""
+    if not ensure_privacy_request_schema():
+        flash('Privacy request module is unavailable.', 'danger')
+        return redirect(url_for('admin_privacy_requests'))
+
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute(
+        """
+        SELECT id, user_id, request_type, status
+        FROM privacy_requests
+        WHERE id = %s
+        LIMIT 1
+        """,
+        (request_id,),
+    )
+    privacy_request = cursor.fetchone()
+    if not privacy_request:
+        flash('Privacy request not found.', 'danger')
+        cursor.close()
+        return redirect(url_for('admin_privacy_requests'))
+
+    if privacy_request.get('request_type') != 'delete':
+        flash('Only deletion requests can be completed from this action.', 'warning')
+        cursor.close()
+        return redirect(url_for('admin_privacy_requests'))
+
+    if privacy_request.get('status') == 'completed':
+        flash('This deletion request is already completed.', 'info')
+        cursor.close()
+        return redirect(url_for('admin_privacy_requests'))
+
+    target_user_id = int(privacy_request.get('user_id') or 0)
+    if target_user_id == int(session.get('id') or 0):
+        flash('You cannot delete your own account from the privacy queue.', 'danger')
+        cursor.close()
+        return redirect(url_for('admin_privacy_requests'))
+
+    cursor.close()
+    completion_time = datetime.now()
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute(
+        """
+        UPDATE privacy_requests
+        SET status = 'completed',
+            completed_at = %s,
+            note = CONCAT(COALESCE(note, ''), ' | Deleted by administrator')
+        WHERE id = %s
+        """,
+        (completion_time, request_id),
+    )
+    get_db_connection().commit()
+    cursor.close()
+
+    if execute_user_account_deletion(target_user_id, initiated_by=f'privacy_request_{request_id}'):
+        audit_log('DELETE', 'privacy_request', f'Completed privacy deletion request {request_id} for user {target_user_id}')
+        flash('Account deletion request completed.', 'success')
+    else:
+        flash('Account deletion failed. Check logs and try again.', 'danger')
+    return redirect(url_for('admin_privacy_requests'))
 
 
 @app.route('/admin/settings', methods=['GET', 'POST'])
@@ -5937,29 +8867,100 @@ def delete_user(user_id):
 @role_required('administrator')
 def configure_system_settings():
     """Configure application/security settings (administrator only)."""
+    ensure_security_settings_schema()
     cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    form_overrides = {}
+
+    cursor.execute("SELECT setting_key, setting_value FROM security_settings")
+    previous_values = {
+        str(row.get('setting_key') or '').strip(): str(row.get('setting_value') or '').strip()
+        for row in cursor.fetchall()
+        if row.get('setting_key')
+    }
 
     if request.method == 'POST':
-        for key, value in request.form.items():
-            if key == CSRF_FIELD_NAME:
-                continue
-            safe_key = sanitize_input(key)
-            safe_value = sanitize_input(value)
-            cursor.execute("""
-                UPDATE security_settings
-                SET setting_value = %s
-                WHERE setting_key = %s
-            """, (safe_value, safe_key))
+        settings_action = sanitize_input(request.form.get('settings_action', 'save'))
+        confirm_weakening = request.form.get('confirm_security_weakening') == 'yes'
+        changed_by = session.get('username', 'unknown')
+        notify_before_save = is_admin_settings_change_notification_enabled()
 
-        get_db_connection().commit()
-        audit_log('UPDATE', 'system_settings', 'Updated system configuration settings')
-        flash('System settings updated successfully.', 'success')
+        if settings_action == 'apply_maximum_security':
+            if request.form.get('confirm_maximum_security') != 'yes':
+                flash('Check the confirmation box to apply the maximum security profile.', 'warning')
+            else:
+                proposed_values = {
+                    key: value
+                    for key, value in get_maximum_security_profile().items()
+                    if key in previous_values
+                }
+                normalized, errors, warnings = validate_security_settings_submission(
+                    proposed_values,
+                    previous_values,
+                    confirm_weakening=True,
+                )
+                if errors:
+                    form_overrides = normalized
+                    for message in errors:
+                        flash(message, 'danger')
+                else:
+                    changes = collect_security_setting_changes(normalized, previous_values)
+                    persist_security_setting_changes(cursor, changes)
+                    if finalize_security_settings_save(changes, changed_by, notify_before_save):
+                        flash(
+                            'Maximum security profile applied. All recommended controls are now active.',
+                            'success',
+                        )
+                        for message in warnings:
+                            flash(message, 'warning')
+                    else:
+                        flash('Settings already match the maximum security profile.', 'info')
+        else:
+            proposed_values = {}
+            for key, value in request.form.items():
+                if key in {CSRF_FIELD_NAME, 'settings_action', 'confirm_security_weakening', 'confirm_maximum_security'}:
+                    continue
+                safe_key = sanitize_input(key)
+                if safe_key in previous_values:
+                    proposed_values[safe_key] = sanitize_input(value)
+
+            normalized, errors, warnings = validate_security_settings_submission(
+                proposed_values,
+                previous_values,
+                confirm_weakening=confirm_weakening,
+            )
+            if errors:
+                form_overrides = normalized
+                for message in errors:
+                    flash(message, 'danger')
+            else:
+                changes = collect_security_setting_changes(normalized, previous_values)
+                persist_security_setting_changes(cursor, changes)
+                if finalize_security_settings_save(changes, changed_by, notify_before_save):
+                    flash('System settings updated successfully.', 'success')
+                    for message in warnings:
+                        flash(message, 'warning')
+                else:
+                    flash('No setting changes were detected.', 'info')
 
     cursor.execute("SELECT * FROM security_settings ORDER BY setting_key ASC")
-    settings = cursor.fetchall()
+    settings = merge_settings_display_rows(cursor.fetchall(), form_overrides)
     cursor.close()
 
-    return render_template('system_settings.html', settings=settings)
+    settings_map = {
+        str(row.get('setting_key') or '').strip(): str(row.get('setting_value') or '').strip()
+        for row in settings
+        if row.get('setting_key')
+    }
+    security_posture = assess_security_settings_health(settings_map)
+    maximum_security_profile = get_maximum_security_profile()
+
+    return render_template(
+        'system_settings.html',
+        settings=settings,
+        security_posture=security_posture,
+        maximum_security_profile=maximum_security_profile,
+        integer_rules=INTEGER_SECURITY_SETTING_RULES,
+    )
 
 
 @app.route('/help')
@@ -5970,6 +8971,262 @@ def usage_guide():
     audit_log('VIEW', 'usage_guide', f'Opened usage guide as {current_role}')
     return render_template('help.html', role=current_role)
 
+# ==========================================================================
+# PRIVACY CENTER
+# ==========================================================================
+
+@app.route('/privacy')
+@login_required
+def privacy_center():
+    """Self-service privacy center for data export and deletion requests."""
+    if not ensure_privacy_request_schema():
+        flash('Privacy center is temporarily unavailable. Please try again later.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    user_id = int(session.get('id') or 0)
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+
+    cursor.execute("SELECT COUNT(*) as total FROM consent_logs WHERE user_id = %s", (user_id,))
+    consent_total = int((cursor.fetchone() or {}).get('total') or 0)
+
+    cursor.execute(
+        """
+        SELECT consent_type, given, timestamp
+        FROM consent_logs
+        WHERE user_id = %s
+        ORDER BY timestamp DESC
+        LIMIT 20
+        """,
+        (user_id,),
+    )
+    consent_logs = cursor.fetchall()
+
+    cursor.execute(
+        """
+        SELECT id, request_type, status, note, requested_at, completed_at
+        FROM privacy_requests
+        WHERE user_id = %s
+        ORDER BY requested_at DESC
+        LIMIT 25
+        """,
+        (user_id,),
+    )
+    privacy_requests = cursor.fetchall()
+
+    cursor.execute("SELECT COUNT(*) as total FROM privacy_requests WHERE user_id = %s", (user_id,))
+    privacy_request_total = int((cursor.fetchone() or {}).get('total') or 0)
+
+    cursor.execute(
+        """
+        SELECT MAX(timestamp) as last_export
+        FROM data_access_logs
+        WHERE accessing_user_id = %s AND accessed_resource_type = 'privacy_export'
+        """,
+        (user_id,),
+    )
+    last_export_at = (cursor.fetchone() or {}).get('last_export')
+
+    cursor.execute(
+        """
+        SELECT accessed_resource_type, purpose, timestamp
+        FROM data_access_logs
+        WHERE accessing_user_id = %s
+        ORDER BY timestamp DESC
+        LIMIT 15
+        """,
+        (user_id,),
+    )
+    data_access_events = cursor.fetchall()
+    cursor.close()
+
+    audit_log('VIEW', 'privacy_center', 'Accessed privacy center')
+    return render_template(
+        'privacy_center.html',
+        consent_logs=consent_logs,
+        privacy_requests=privacy_requests,
+        data_access_events=data_access_events,
+        consent_total=consent_total,
+        privacy_request_total=privacy_request_total,
+        last_export_at=last_export_at,
+    )
+
+
+@app.route('/privacy/export', methods=['POST'])
+@login_required
+def export_privacy_data():
+    """Download a JSON export of personal data."""
+    if not ensure_privacy_request_schema():
+        flash('Privacy export is temporarily unavailable. Please try again later.', 'danger')
+        return redirect(url_for('privacy_center'))
+
+    user_id = int(session.get('id') or 0)
+    email = session.get('email')
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+
+    cursor.execute(
+        """
+        SELECT id, username, surname, email, role, department, branch,
+               phone_number, status, is_active, created_at, last_login
+        FROM users
+        WHERE id = %s
+        """,
+        (user_id,),
+    )
+    user_profile = cursor.fetchone() or {}
+    if user_profile:
+        user_profile['phone_number'] = decrypt_sensitive_value(user_profile.get('phone_number'))
+
+    cursor.execute(
+        """
+        SELECT id, title, description, amount, category, expense_date, receipt_path,
+               status, created_at, updated_at, approved_by, approval_date, comments,
+               department, project_id
+        FROM expenses
+        WHERE user_id = %s
+        ORDER BY created_at DESC
+        """,
+        (user_id,),
+    )
+    expenses = cursor.fetchall()
+    expense_ids = [int(row.get('id') or 0) for row in expenses if int(row.get('id') or 0) > 0]
+
+    receipts = []
+    if expense_ids:
+        placeholders = ', '.join(['%s'] * len(expense_ids))
+        cursor.execute(
+            f"""
+            SELECT expense_id, filename, file_path, file_size, file_type, upload_date
+            FROM receipts
+            WHERE expense_id IN ({placeholders})
+            """,
+            tuple(expense_ids),
+        )
+        receipts = cursor.fetchall()
+
+    cursor.execute(
+        """
+        SELECT consent_type, given, timestamp, ip_address, user_agent
+        FROM consent_logs
+        WHERE user_id = %s
+        ORDER BY timestamp DESC
+        """,
+        (user_id,),
+    )
+    consents = cursor.fetchall()
+
+    cursor.execute(
+        """
+        SELECT action, resource, details, ip_address, location, timestamp, status
+        FROM audit_logs
+        WHERE user_id = %s
+        ORDER BY timestamp DESC
+        LIMIT 200
+        """,
+        (user_id,),
+    )
+    audit_activity = cursor.fetchall()
+
+    login_attempts = []
+    if email:
+        cursor.execute(
+            """
+            SELECT email, ip_address, attempt_time, success
+            FROM login_attempts
+            WHERE email = %s
+            ORDER BY attempt_time DESC
+            LIMIT 200
+            """,
+            (email,),
+        )
+        login_attempts = cursor.fetchall()
+
+    messages_sent = []
+    if ensure_messaging_schema():
+        cursor.execute(
+            """
+            SELECT id, channel, subject, message, audience_label, created_at, expires_at
+            FROM communication_messages
+            WHERE sender_id = %s
+            ORDER BY created_at DESC
+            LIMIT 200
+            """,
+            (user_id,),
+        )
+        messages_sent = cursor.fetchall()
+
+    cursor.execute(
+        """
+        INSERT INTO privacy_requests (user_id, request_type, status, note, completed_at)
+        VALUES (%s, 'export', 'completed', %s, %s)
+        """,
+        (user_id, 'Self-service export completed', datetime.now()),
+    )
+
+    cursor.execute(
+        """
+        SELECT request_type, status, note, requested_at, completed_at
+        FROM privacy_requests
+        WHERE user_id = %s
+        ORDER BY requested_at DESC
+        """,
+        (user_id,),
+    )
+    privacy_requests = cursor.fetchall()
+    get_db_connection().commit()
+    cursor.close()
+
+    log_data_access(user_id, 'privacy_export', user_id, 'self_service_export')
+    audit_log('EXPORT', 'privacy_data', f'User {user_id} exported personal data')
+
+    export_payload = {
+        'generated_at': _serialize_export_value(datetime.now()),
+        'user_profile': {key: _serialize_export_value(value) for key, value in user_profile.items()},
+        'consents': _serialize_export_rows(consents),
+        'expenses': _serialize_export_rows(expenses),
+        'receipts': _serialize_export_rows(receipts),
+        'audit_activity': _serialize_export_rows(audit_activity),
+        'login_attempts': _serialize_export_rows(login_attempts),
+        'messages_sent': _serialize_export_rows(messages_sent),
+        'privacy_requests': _serialize_export_rows(privacy_requests),
+    }
+
+    payload_json = json.dumps(export_payload, ensure_ascii=True, indent=2)
+    filename = f"privacy_export_{user_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+    return send_file(
+        BytesIO(payload_json.encode('utf-8')),
+        mimetype='application/json',
+        as_attachment=True,
+        download_name=filename,
+    )
+
+
+@app.route('/privacy/request-delete', methods=['POST'])
+@login_required
+def request_account_deletion():
+    """Submit a privacy deletion request for administrative review."""
+    if not ensure_privacy_request_schema():
+        flash('Privacy requests are temporarily unavailable. Please try again later.', 'danger')
+        return redirect(url_for('privacy_center'))
+
+    user_id = int(session.get('id') or 0)
+    reason = sanitize_input(request.form.get('reason') or '')
+    note = reason[:255] if reason else 'User requested account deletion.'
+
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute(
+        """
+        INSERT INTO privacy_requests (user_id, request_type, status, note)
+        VALUES (%s, 'delete', 'submitted', %s)
+        """,
+        (user_id, note),
+    )
+    get_db_connection().commit()
+    cursor.close()
+
+    audit_log('REQUEST_DELETE', 'privacy_request', f'User {user_id} requested account deletion')
+    flash('Your deletion request has been submitted for review.', 'info')
+    return redirect(url_for('privacy_center'))
+
 # ============================================================================
 # PROFILE MANAGEMENT
 # ============================================================================
@@ -5978,6 +9235,7 @@ def usage_guide():
 @login_required
 def profile():
     """View and edit user profile"""
+    ensure_user_security_schema()
     cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
     cursor.execute("SELECT * FROM users WHERE id = %s", (session.get('id'),))
     user = cursor.fetchone()
@@ -5985,8 +9243,61 @@ def profile():
 
     if user:
         user['phone_number'] = decrypt_sensitive_value(user.get('phone_number'))
-    
-    return render_template('profile.html', user=user)
+
+    password_changed_at = None
+    if user:
+        password_changed_at = user.get('password_changed_at')
+
+    password_changed_label = 'Not tracked'
+    if password_changed_at:
+        if isinstance(password_changed_at, datetime):
+            password_changed_label = password_changed_at.strftime('%Y-%m-%d %H:%M')
+        else:
+            password_changed_label = str(password_changed_at)
+
+    account_active = False
+    if user:
+        status_raw = str(user.get('status') or '').strip().lower()
+        account_active = bool(user.get('is_active')) and status_raw != 'inactive'
+
+    mfa_label = 'Disabled by policy'
+    mfa_class = 'secondary'
+    if user:
+        role = normalize_role(user.get('role'))
+        if is_mfa_required_for_role(role):
+            mfa_label = 'Required for your role (email code at login)'
+            mfa_class = 'success'
+        elif is_privileged_role(role) and MFA_ENABLED:
+            mfa_label = 'Privileged role — enable require_two_factor in System Settings'
+            mfa_class = 'warning'
+        elif is_privileged_role(role):
+            mfa_label = 'Disabled (MFA_ENABLED=0)'
+            mfa_class = 'secondary'
+        else:
+            mfa_label = 'Not required for role'
+            mfa_class = 'secondary'
+
+    password_expiry_label = 'Not tracked'
+    password_expiry_class = 'secondary'
+    if user:
+        expiry = get_password_expiry_datetime(user)
+        if expiry:
+            password_expiry_label = expiry.strftime('%Y-%m-%d')
+            password_expiry_class = 'danger' if is_password_expired(user) else 'success'
+
+    security_status = {
+        'password_changed_at': password_changed_label,
+        'password_retention_days': get_effective_password_retention_days(),
+        'password_expires_at': password_expiry_label,
+        'password_expiry_class': password_expiry_class,
+        'mfa_label': mfa_label,
+        'mfa_class': mfa_class,
+        'session_timeout_minutes': get_effective_session_timeout_minutes(),
+        'account_label': 'Active' if account_active else 'Inactive',
+        'account_class': 'success' if account_active else 'danger',
+    }
+
+    return render_template('profile.html', user=user, security_status=security_status)
 
 
 @app.route('/profile/update', methods=['POST'])
@@ -6054,20 +9365,97 @@ def change_password():
     elif new_password != confirm_password:
         flash('New passwords do not match!', 'danger')
     else:
-        is_strong, message = validate_password(new_password)
-        if not is_strong:
+        success, message = apply_user_password_change(cursor, session.get('id'), new_password)
+        if not success:
             flash(message, 'danger')
         else:
-            hashed_password = hash_password(new_password)
-            cursor.execute("UPDATE users SET password = %s WHERE id = %s", 
-                          (hashed_password, session.get('id')))
+            prune_password_history(cursor)
             get_db_connection().commit()
-            
+            session.pop('must_change_password', None)
+            session.pop('password_change_reason', None)
             audit_log('PASSWORD_RESET', 'password', 'User changed password')
             flash('Password changed successfully!', 'success')
     
     cursor.close()
     return redirect(url_for('profile'))
+
+
+@app.route('/account/required-password-change', methods=['GET', 'POST'])
+@login_required
+def required_password_change():
+    """Force password change after activation or when retention period expires (AUTH-08)."""
+    user_id = int(session.get('id') or 0)
+    cursor = get_db_connection().cursor(MySQLdb.cursors.DictCursor)
+    cursor.execute(
+        """
+        SELECT id, username, email, must_change_password, password_changed_at
+        FROM users
+        WHERE id = %s
+        LIMIT 1
+        """,
+        (user_id,),
+    )
+    account = cursor.fetchone()
+    needs_change = account and (
+        user_must_change_password(account) or is_password_expired(account)
+    )
+    if not needs_change:
+        session.pop('must_change_password', None)
+        session.pop('password_change_reason', None)
+        cursor.close()
+        return redirect(url_for('dashboard'))
+
+    change_reason = session.get('password_change_reason')
+    if not change_reason:
+        change_reason = 'expired' if is_password_expired(account) else 'required'
+
+    msg = ''
+    retention_days = get_effective_password_retention_days()
+    if request.method == 'POST':
+        new_password = request.form.get('password') or ''
+        confirm_password = request.form.get('confirm_password') or ''
+        if new_password != confirm_password:
+            msg = 'Passwords do not match.'
+        else:
+            try:
+                success, message = apply_user_password_change(cursor, user_id, new_password)
+                if not success:
+                    msg = message
+                else:
+                    cursor.execute(
+                        """
+                        UPDATE user_sessions
+                        SET terminated_at = %s
+                        WHERE user_id = %s AND terminated_at IS NULL AND session_token <> %s
+                        """,
+                        (datetime.now(), user_id, session.get('session_token') or ''),
+                    )
+                    prune_password_history(cursor)
+                    get_db_connection().commit()
+                    session.pop('must_change_password', None)
+                    session.pop('password_change_reason', None)
+                    audit_log('PASSWORD_RESET', 'password', 'User completed mandatory password change')
+                    flash('Your password has been updated. You can now use the system.', 'success')
+                    cursor.close()
+                    return redirect(url_for('dashboard'))
+            except Exception as exc:
+                try:
+                    get_db_connection().rollback()
+                except Exception:
+                    pass
+                audit_logger.error(f'Mandatory password change failed: {exc}')
+                msg = 'Unable to update password right now. Please try again.'
+
+    cursor.close()
+    return render_template(
+        'required_password_change.html',
+        msg=msg,
+        username=account.get('username') or 'User',
+        masked_email=mask_email_address(account.get('email')),
+        password_min_length=get_effective_password_min_length(),
+        password_retention_days=retention_days,
+        password_change_reason=change_reason,
+    )
 
 # ============================================================================
 # ERROR HANDLING
@@ -6099,7 +9487,9 @@ def payload_too_large(error):
 
 @app.before_request
 def session_timeout():
-    """Set session timeout to 30 minutes"""
+    """Set session timeout and validate authenticated sessions."""
+    ensure_security_settings_schema()
+    load_security_settings()
     session.permanent = True
     current_role = session.get('role')
     if isinstance(current_role, str):
@@ -6114,6 +9504,13 @@ def session_timeout():
 
     if request.endpoint in ['login', 'register', 'static']:
         return
+
+    if session.get('must_change_password') and request.endpoint not in {
+        'required_password_change',
+        'logout',
+        'static',
+    }:
+        return redirect(url_for('required_password_change'))
 
     session_token = session.get('session_token')
     if not session_token:
@@ -6145,7 +9542,7 @@ def session_timeout():
             UPDATE user_sessions
             SET expires_at = %s
             WHERE token = %s
-        """, (datetime.now() + timedelta(minutes=DEFAULT_SESSION_TIMEOUT_MINUTES), token_digest))
+        """, (datetime.now() + timedelta(minutes=get_effective_session_timeout_minutes()), token_digest))
         get_db_connection().commit()
     except Exception as exc:
         audit_logger.error(f"Session validation warning: {exc}")
@@ -6154,4 +9551,19 @@ def session_timeout():
             cursor.close()
 
 if __name__ == '__main__':
-    app.run(debug=False, host='0.0.0.0', port=int(os.environ.get('PORT', 5001)))
+    reloader_exclude = [
+        '*/scripts/*',
+        '*/docs/*',
+        '*/tests/*',
+        '*/load_tests/*',
+        '*/.github/*',
+        '*/bandit-*',
+        '*/__pycache__/*',
+    ]
+    app.run(
+        debug=APP_DEBUG_MODE,
+        use_reloader=APP_DEBUG_MODE,
+        exclude_patterns=reloader_exclude if APP_DEBUG_MODE else None,
+        host='0.0.0.0',  # nosec B104
+        port=int(os.environ.get('PORT', 5001)),
+    )

@@ -6,25 +6,6 @@
 {% macro render_global_options(section_id) %}
 <section id="{{ section_id }}" class="dashboard-quick-tools-stack">
 <div class="role-grid role-grid-three dashboard-global-grid">
-    <article class="admin-panel dashboard-option-panel" data-widget="smart_search">
-        <div class="dashboard-option-head">
-            <h3><i class="fas fa-search"></i> Smart Search</h3>
-            <span class="admin-mini-pill">Jump to record</span>
-        </div>
-        <input type="text" class="form-control form-control-sm dashboard-search-input" placeholder="Search expense, project, user, audit..." data-search-input>
-        <div class="dashboard-search-results" data-search-results>
-            {% for target in dashboard_extras['global']['search_targets'] %}
-            <a href="{{ target['url'] }}" class="dashboard-search-item" data-label="{{ target['label']|lower }}">
-                <span class="badge bg-secondary">{{ target['type']|title }}</span>
-                <span>{{ target['label'] }}</span>
-            </a>
-            {% endfor %}
-            {% if not dashboard_extras['global']['search_targets'] %}
-            <div class="dashboard-empty-state">No searchable records available right now.</div>
-            {% endif %}
-        </div>
-    </article>
-
     <article class="admin-panel dashboard-option-panel" data-widget="action_center">
         <div class="dashboard-option-head">
             <h3><i class="fas fa-bolt"></i> Unified Action Center</h3>
@@ -41,6 +22,27 @@
             </li>
             {% endfor %}
         </ul>
+    </article>
+
+    <article class="admin-panel dashboard-option-panel" data-widget="sla_timer">
+        <div class="dashboard-option-head">
+            <h3><i class="fas fa-stopwatch"></i> SLA Timers</h3>
+            <span class="admin-mini-pill">Fresh / Watch / Breach</span>
+        </div>
+        <div class="dashboard-sla-grid">
+            <div>
+                <p>Fresh (0-2 days)</p>
+                <strong>{{ dashboard_extras['global']['sla_buckets']['fresh'] }}</strong>
+            </div>
+            <div>
+                <p>Watch (3-5 days)</p>
+                <strong>{{ dashboard_extras['global']['sla_buckets']['watch'] }}</strong>
+            </div>
+            <div>
+                <p>Breach (6+ days)</p>
+                <strong>{{ dashboard_extras['global']['sla_buckets']['breach'] }}</strong>
+            </div>
+        </div>
     </article>
 
     <article class="admin-panel dashboard-option-panel" data-widget="notification_inbox">
@@ -66,24 +68,22 @@
 </div>
 
 <div class="role-grid role-grid-two dashboard-global-grid-bottom">
-    <article class="admin-panel dashboard-option-panel" data-widget="sla_timer">
+    <article class="admin-panel dashboard-option-panel" data-widget="smart_search">
         <div class="dashboard-option-head">
-            <h3><i class="fas fa-stopwatch"></i> SLA Timers</h3>
-            <span class="admin-mini-pill">Fresh / Watch / Breach</span>
+            <h3><i class="fas fa-search"></i> Smart Search</h3>
+            <span class="admin-mini-pill">Jump to record</span>
         </div>
-        <div class="dashboard-sla-grid">
-            <div>
-                <p>Fresh (0-2 days)</p>
-                <strong>{{ dashboard_extras['global']['sla_buckets']['fresh'] }}</strong>
-            </div>
-            <div>
-                <p>Watch (3-5 days)</p>
-                <strong>{{ dashboard_extras['global']['sla_buckets']['watch'] }}</strong>
-            </div>
-            <div>
-                <p>Breach (6+ days)</p>
-                <strong>{{ dashboard_extras['global']['sla_buckets']['breach'] }}</strong>
-            </div>
+        <input type="text" class="form-control form-control-sm dashboard-search-input" placeholder="Search expense, project, user, audit..." data-search-input>
+        <div class="dashboard-search-results" data-search-results>
+            {% for target in dashboard_extras['global']['search_targets'] %}
+            <a href="{{ target['url'] }}" class="dashboard-search-item" data-label="{{ target['label']|lower }}">
+                <span class="badge bg-secondary">{{ target['type']|title }}</span>
+                <span>{{ target['label'] }}</span>
+            </a>
+            {% endfor %}
+            {% if not dashboard_extras['global']['search_targets'] %}
+            <div class="dashboard-empty-state">No searchable records available right now.</div>
+            {% endif %}
         </div>
     </article>
 
@@ -138,19 +138,81 @@
             </div>
         </div>
 
+        <div class="kpi-strip kpi-strip-admin">
+            <article class="admin-panel kpi-card">
+                <div class="kpi-head">
+                    <span class="kpi-label"><i class="fas fa-layer-group"></i> Total Requests</span>
+                    <span class="admin-mini-pill">All</span>
+                </div>
+                <div class="kpi-value">{{ admin_data['total_requests'] }}</div>
+                <p class="kpi-sub">Requests in selected range</p>
+            </article>
+            <article class="admin-panel kpi-card">
+                <div class="kpi-head">
+                    <span class="kpi-label"><i class="fas fa-hourglass-half"></i> Pending Queue</span>
+                    <span class="admin-mini-pill">Awaiting</span>
+                </div>
+                <div class="kpi-value">{{ admin_data['pending_requests']|length }}</div>
+                <p class="kpi-sub">Open approvals to resolve</p>
+            </article>
+            <article class="admin-panel kpi-card">
+                <div class="kpi-head">
+                    <span class="kpi-label"><i class="fas fa-check-circle"></i> Approved Amount</span>
+                    <span class="admin-mini-pill">Approved</span>
+                </div>
+                <div class="kpi-value">${{ "%.2f"|format(admin_data['status_amounts'][1]) }}</div>
+                <p class="kpi-sub">Approved totals in window</p>
+            </article>
+            <article class="admin-panel kpi-card">
+                <div class="kpi-head">
+                    <span class="kpi-label"><i class="fas fa-times-circle"></i> Rejected Amount</span>
+                    <span class="admin-mini-pill">Rejected</span>
+                </div>
+                <div class="kpi-value">${{ "%.2f"|format(admin_data['status_amounts'][2]) }}</div>
+                <p class="kpi-sub">Rejected totals in window</p>
+            </article>
+            <article class="admin-panel kpi-card">
+                <div class="kpi-head">
+                    <span class="kpi-label"><i class="fas fa-piggy-bank"></i> Budget Remaining</span>
+                    <span class="admin-mini-pill">{{ admin_data['budget_remaining_percent'] }}%</span>
+                </div>
+                <div class="kpi-value">${{ "%.2f"|format(admin_data['budget_remaining']) }}</div>
+                <p class="kpi-sub">Current cycle balance</p>
+            </article>
+            <article class="admin-panel kpi-card">
+                <div class="kpi-head">
+                    <span class="kpi-label"><i class="fas fa-chart-line"></i> Approval Rate</span>
+                    <span class="admin-mini-pill">Queue</span>
+                </div>
+                <div class="kpi-value">{{ admin_data['approval_percent'] }}%</div>
+                <p class="kpi-sub">Queue health indicator</p>
+            </article>
+        </div>
+
         {% set category_total = admin_data['category_values']|sum %}
 
         <div class="admin-grid-top">
             <article class="admin-panel admin-panel-trend">
-                <h3>Request Volume Trends</h3>
-                <p class="admin-panel-sub">Monthly request movement for executive oversight</p>
+                <div class="dashboard-option-head">
+                    <div>
+                        <h3>Request Volume Trends</h3>
+                        <p class="admin-panel-sub">Monthly request movement for executive oversight</p>
+                    </div>
+                    <span class="admin-mini-pill">Rolling 12</span>
+                </div>
                 <div class="admin-chart-holder">
                     <canvas id="adminTrendChart" height="170"></canvas>
                 </div>
             </article>
 
             <article class="admin-panel admin-panel-category">
-                <h3>Requests by Category</h3>
+                <div class="dashboard-option-head">
+                    <div>
+                        <h3>Requests by Category</h3>
+                        <p class="admin-panel-sub">Share of total volume</p>
+                    </div>
+                    <span class="admin-mini-pill">Mix</span>
+                </div>
                 <div class="admin-category-wrap">
                     <canvas id="adminCategoryChart" height="170"></canvas>
                     <ul class="admin-legend">
@@ -172,7 +234,13 @@
             </article>
 
             <article class="admin-panel admin-panel-budget">
-                <h3>Budget Remaining</h3>
+                <div class="dashboard-option-head">
+                    <div>
+                        <h3>Budget Remaining</h3>
+                        <p class="admin-panel-sub">Current cycle balance</p>
+                    </div>
+                    <span class="admin-mini-pill">{{ admin_data['budget_remaining_percent'] }}%</span>
+                </div>
                 <div class="admin-semi-gauge budget-gauge" style="--needle-position: {{ admin_data['budget_remaining_percent'] }};">
                     <span class="gauge-needle"></span>
                 </div>
@@ -181,7 +249,13 @@
             </article>
 
             <article class="admin-panel admin-panel-employee">
-                <h3>Requests by Employee</h3>
+                <div class="dashboard-option-head">
+                    <div>
+                        <h3>Requests by Employee</h3>
+                        <p class="admin-panel-sub">Top request volume contributors</p>
+                    </div>
+                    <span class="admin-mini-pill">Top performers</span>
+                </div>
                 <div class="admin-chart-holder">
                     <canvas id="adminEmployeeChart" height="170"></canvas>
                 </div>
@@ -190,7 +264,13 @@
 
         <div class="admin-grid-bottom">
             <article class="admin-panel admin-panel-status">
-                <h3>Approval Queue Status</h3>
+                <div class="dashboard-option-head">
+                    <div>
+                        <h3>Approval Queue Status</h3>
+                        <p class="admin-panel-sub">Request status distribution</p>
+                    </div>
+                    <span class="admin-mini-pill">Queue</span>
+                </div>
                 <div class="admin-semi-gauge queue-gauge" style="--needle-position: {{ admin_data['approval_percent'] }};">
                     <span class="gauge-needle"></span>
                 </div>
@@ -283,6 +363,16 @@
             <summary><i class="fas fa-chevron-right"></i> Governance & Compliance</summary>
             <div class="role-grid role-grid-three role-advanced-grid" data-widget="role_options">
             <article class="admin-panel dashboard-option-panel">
+                <h3><i class="fas fa-shield-virus"></i> Security Posture</h3>
+                <ul class="dashboard-list compact">
+                    <li class="dashboard-list-item"><span>Failed login attempts (24h)</span><strong>{{ dashboard_extras['administrator']['security_posture']['failed_attempts_24h'] }}</strong></li>
+                    <li class="dashboard-list-item"><span>Blocked logins (24h)</span><strong>{{ dashboard_extras['administrator']['security_posture']['blocked_logins_24h'] }}</strong></li>
+                    <li class="dashboard-list-item"><span>Invalid CSRF submissions (24h)</span><strong>{{ dashboard_extras['administrator']['security_posture']['csrf_invalid_24h'] }}</strong></li>
+                    <li class="dashboard-list-item"><span>Live sessions</span><strong>{{ dashboard_extras['administrator']['security_posture']['live_sessions'] }}</strong></li>
+                </ul>
+            </article>
+
+            <article class="admin-panel dashboard-option-panel">
                 <h3><i class="fas fa-user-lock"></i> Access Governance</h3>
                 <ul class="dashboard-list compact">
                     <li class="dashboard-list-item"><span>Total users</span><strong>{{ dashboard_extras['administrator']['access_governance']['total_users'] }}</strong></li>
@@ -293,12 +383,29 @@
             </article>
 
             <article class="admin-panel dashboard-option-panel">
-                <h3><i class="fas fa-shield-virus"></i> Security Posture</h3>
+                <h3><i class="fas fa-triangle-exclamation"></i> Configuration Monitoring</h3>
                 <ul class="dashboard-list compact">
-                    <li class="dashboard-list-item"><span>Failed login attempts (24h)</span><strong>{{ dashboard_extras['administrator']['security_posture']['failed_attempts_24h'] }}</strong></li>
-                    <li class="dashboard-list-item"><span>Blocked logins (24h)</span><strong>{{ dashboard_extras['administrator']['security_posture']['blocked_logins_24h'] }}</strong></li>
-                    <li class="dashboard-list-item"><span>Invalid CSRF submissions (24h)</span><strong>{{ dashboard_extras['administrator']['security_posture']['csrf_invalid_24h'] }}</strong></li>
-                    <li class="dashboard-list-item"><span>Live sessions</span><strong>{{ dashboard_extras['administrator']['security_posture']['live_sessions'] }}</strong></li>
+                    {% for alert in dashboard_extras['administrator']['config_drift_alerts'] %}
+                    <li class="dashboard-list-item">
+                        <span>{{ alert }}</span>
+                    </li>
+                    {% endfor %}
+                    {% if dashboard_extras['administrator']['config_drift_monitoring_enabled'] and not dashboard_extras['administrator']['config_drift_alerts'] %}
+                    <li class="dashboard-empty-state">No security configuration warnings. Saved settings are active.</li>
+                    {% elif not dashboard_extras['administrator']['config_drift_monitoring_enabled'] %}
+                    <li class="dashboard-empty-state">Configuration monitoring is disabled in System Settings.</li>
+                    {% endif %}
+                </ul>
+            </article>
+
+            <article class="admin-panel dashboard-option-panel">
+                <h3><i class="fas fa-chart-line"></i> Anomaly Analytics</h3>
+                <ul class="dashboard-list compact">
+                    <li class="dashboard-list-item"><span>High-value requests</span><strong>{{ dashboard_extras['administrator']['anomaly_analytics']['high_value_requests'] }}</strong></li>
+                    <li class="dashboard-list-item"><span>Missing receipts</span><strong>{{ dashboard_extras['administrator']['anomaly_analytics']['missing_receipt_requests'] }}</strong></li>
+                    <li class="dashboard-list-item"><span>Duplicate clusters</span><strong>{{ dashboard_extras['administrator']['anomaly_analytics']['duplicate_clusters'] }}</strong></li>
+                    <li class="dashboard-list-item"><span>Frequent submitters (7d)</span><strong>{{ dashboard_extras['administrator']['anomaly_analytics']['frequent_submitters_7d'] }}</strong></li>
+                    <li class="dashboard-list-item"><span>Split transactions</span><strong>{{ dashboard_extras['administrator']['anomaly_analytics']['split_transactions'] }}</strong></li>
                 </ul>
             </article>
 
@@ -318,20 +425,6 @@
                     <li class="dashboard-list-item"><span>Granted consents</span><strong>{{ dashboard_extras['administrator']['privacy_monitor']['consent_granted'] }}</strong></li>
                     <li class="dashboard-list-item"><span>Consents in last 30d</span><strong>{{ dashboard_extras['administrator']['privacy_monitor']['consent_30d'] }}</strong></li>
                     <li class="dashboard-list-item"><span>Data access events (30d)</span><strong>{{ dashboard_extras['administrator']['privacy_monitor']['data_access_30d'] }}</strong></li>
-                </ul>
-            </article>
-
-            <article class="admin-panel dashboard-option-panel">
-                <h3><i class="fas fa-triangle-exclamation"></i> Configuration Drift Alerts</h3>
-                <ul class="dashboard-list compact">
-                    {% for alert in dashboard_extras['administrator']['config_drift_alerts'] %}
-                    <li class="dashboard-list-item">
-                        <span>{{ alert }}</span>
-                    </li>
-                    {% endfor %}
-                    {% if not dashboard_extras['administrator']['config_drift_alerts'] %}
-                    <li class="dashboard-empty-state">No configuration drift alerts detected.</li>
-                    {% endif %}
                 </ul>
             </article>
             </div>
@@ -357,7 +450,7 @@
                 <a href="{{ url_for('view_expenses') }}" class="btn btn-sm btn-admin-date-apply">
                     <i class="fas fa-hourglass-half"></i> Review Queue
                 </a>
-                {% elif has_role('audit_officer') %}
+                {% elif has_role('administrator') %}
                 <a href="{{ url_for('view_audit_logs') }}" class="btn btn-sm btn-admin-date-apply">
                     <i class="fas fa-shield-alt"></i> Open Audit Logs
                 </a>
@@ -387,23 +480,23 @@
             {% endif %}
         {% endfor %}
 
-        <div class="role-grid role-grid-four">
-            <article class="admin-panel role-stat-panel">
+        <div class="role-grid role-grid-four kpi-strip">
+            <article class="admin-panel role-stat-panel kpi-card">
                 <p class="role-stat-label"><i class="fas fa-clock"></i> Pending Expenses</p>
                 <div class="role-stat-value">{{ pending_count }}</div>
                 <p class="admin-panel-sub">Awaiting approval</p>
             </article>
-            <article class="admin-panel role-stat-panel">
+            <article class="admin-panel role-stat-panel kpi-card">
                 <p class="role-stat-label"><i class="fas fa-check-circle"></i> Approved</p>
                 <div class="role-stat-value">{{ approved_count }}</div>
                 <p class="admin-panel-sub">Total approved expenses</p>
             </article>
-            <article class="admin-panel role-stat-panel">
+            <article class="admin-panel role-stat-panel kpi-card">
                 <p class="role-stat-label"><i class="fas fa-times-circle"></i> Rejected</p>
                 <div class="role-stat-value">{{ rejected_count }}</div>
                 <p class="admin-panel-sub">Denied expenses</p>
             </article>
-            <article class="admin-panel role-stat-panel">
+            <article class="admin-panel role-stat-panel kpi-card">
                 <p class="role-stat-label"><i class="fas fa-dollar-sign"></i> Total Amount</p>
                 <div class="role-stat-value">${{ "%.2f"|format(total_amount) }}</div>
                 <p class="admin-panel-sub">All expenses</p>
@@ -502,14 +595,14 @@
         </details>
 
         {% elif has_role('line_manager') %}
-        <div class="role-grid role-grid-two">
-            <article class="admin-panel role-stat-panel">
+        <div class="role-grid role-grid-two kpi-strip">
+            <article class="admin-panel role-stat-panel kpi-card">
                 <p class="role-stat-label"><i class="fas fa-hourglass-half"></i> Pending Approvals</p>
                 <div class="role-stat-value">{{ stats[0]['pending_count'] if stats else 0 }}</div>
                 <p class="admin-panel-sub">Team requests awaiting line-manager review</p>
                 <a href="{{ url_for('view_expenses') }}" class="btn btn-sm btn-admin-date-reset">Review Now</a>
             </article>
-            <article class="admin-panel role-stat-panel">
+            <article class="admin-panel role-stat-panel kpi-card">
                 <p class="role-stat-label"><i class="fas fa-folder-open"></i> Department</p>
                 <div class="role-stat-value">{{ session.get('department') or 'Not Assigned' }}</div>
                 <p class="admin-panel-sub">Requests reviewed: {{ stats[0]['reviewed_count'] if stats else 0 }}</p>
@@ -633,18 +726,18 @@
         </details>
 
         {% elif has_role('finance_manager') %}
-        <div class="role-grid role-grid-three">
-            <article class="admin-panel role-stat-panel">
+        <div class="role-grid role-grid-three kpi-strip">
+            <article class="admin-panel role-stat-panel kpi-card">
                 <p class="role-stat-label"><i class="fas fa-hourglass-half"></i> Pending Final Reviews</p>
                 <div class="role-stat-value">{{ stats[0]['pending_count'] if stats else 0 }}</div>
                 <p class="admin-panel-sub">All requests awaiting finance decision</p>
             </article>
-            <article class="admin-panel role-stat-panel">
+            <article class="admin-panel role-stat-panel kpi-card">
                 <p class="role-stat-label"><i class="fas fa-layer-group"></i> High-Value Requests</p>
                 <div class="role-stat-value">{{ stats[0]['escalated_count'] if stats else 0 }}</div>
                 <p class="admin-panel-sub">Above approval threshold</p>
             </article>
-            <article class="admin-panel role-stat-panel">
+            <article class="admin-panel role-stat-panel kpi-card">
                 <p class="role-stat-label"><i class="fas fa-dollar-sign"></i> Pending Amount</p>
                 <div class="role-stat-value">${{ "%.2f"|format(stats[0]['pending_amount'] if stats else 0) }}</div>
                 <p class="admin-panel-sub">Value in approval queue</p>
@@ -751,17 +844,17 @@
             </div>
         </details>
 
-        {% elif has_role('audit_officer') %}
-        <div class="role-grid role-grid-three">
-            <article class="admin-panel role-stat-panel">
+        {% elif has_role('administrator') %}
+        <div class="role-grid role-grid-three kpi-strip">
+            <article class="admin-panel role-stat-panel kpi-card">
                 <p class="role-stat-label"><i class="fas fa-database"></i> Total Audit Events</p>
                 <div class="role-stat-value">{{ stats[0]['total_logs'] if stats else 0 }}</div>
             </article>
-            <article class="admin-panel role-stat-panel">
+            <article class="admin-panel role-stat-panel kpi-card">
                 <p class="role-stat-label"><i class="fas fa-exclamation-triangle"></i> Failed Logins</p>
                 <div class="role-stat-value">{{ stats[0]['failed_logins'] if stats else 0 }}</div>
             </article>
-            <article class="admin-panel role-stat-panel">
+            <article class="admin-panel role-stat-panel kpi-card">
                 <p class="role-stat-label"><i class="fas fa-receipt"></i> Expense Audit Events</p>
                 <div class="role-stat-value">{{ stats[0]['expense_events'] if stats else 0 }}</div>
                 <a href="{{ url_for('view_audit_logs') }}" class="btn btn-sm btn-admin-date-reset">Inspect Logs</a>
@@ -802,36 +895,23 @@
 
         <details class="dashboard-collapsible">
             <summary><i class="fas fa-chevron-right"></i> Audit Operations</summary>
-            <div class="role-grid role-grid-three role-advanced-grid" data-widget="role_options">
-            <article class="admin-panel dashboard-option-panel">
-                <h3><i class="fas fa-th"></i> Suspicious Activity Heatmap</h3>
-                <ul class="dashboard-list compact">
-                    {% for row in dashboard_extras['audit_officer']['activity_heatmap'] %}
-                    <li class="dashboard-list-item">
-                        <span>{{ row['location'] }} @ {{ "%02d"|format(row['hour']) }}:00</span>
-                        <strong>{{ row['total'] }}</strong>
-                    </li>
-                    {% endfor %}
-                    {% if not dashboard_extras['audit_officer']['activity_heatmap'] %}
-                    <li class="dashboard-empty-state">No recent hotspot activity.</li>
-                    {% endif %}
-                </ul>
-            </article>
-
+            <div class="dashboard-panel-stack" data-widget="role_options">
+            <p class="dashboard-panel-group-label">1 · Alert triage</p>
+            <div class="role-grid role-grid-three role-advanced-grid">
             <article class="admin-panel dashboard-option-panel">
                 <h3><i class="fas fa-bell"></i> Unattended Alert Aging</h3>
                 <div class="dashboard-sla-grid">
                     <div>
                         <p>&lt;=24h</p>
-                        <strong>{{ dashboard_extras['audit_officer']['unattended_buckets']['under_24h'] }}</strong>
+                        <strong>{{ dashboard_extras['administrator']['unattended_buckets']['under_24h'] }}</strong>
                     </div>
                     <div>
                         <p>25-72h</p>
-                        <strong>{{ dashboard_extras['audit_officer']['unattended_buckets']['between_24h_72h'] }}</strong>
+                        <strong>{{ dashboard_extras['administrator']['unattended_buckets']['between_24h_72h'] }}</strong>
                     </div>
                     <div>
                         <p>&gt;72h</p>
-                        <strong>{{ dashboard_extras['audit_officer']['unattended_buckets']['over_72h'] }}</strong>
+                        <strong>{{ dashboard_extras['administrator']['unattended_buckets']['over_72h'] }}</strong>
                     </div>
                 </div>
             </article>
@@ -839,7 +919,7 @@
             <article class="admin-panel dashboard-option-panel">
                 <h3><i class="fas fa-user-secret"></i> User Risk Scorecard</h3>
                 <ul class="dashboard-list compact">
-                    {% for row in dashboard_extras['audit_officer']['risk_scorecard'] %}
+                    {% for row in dashboard_extras['administrator']['risk_scorecard'] %}
                     <li class="dashboard-list-item">
                         <div>
                             <p class="dashboard-list-title">{{ row['username'] }}</p>
@@ -852,30 +932,49 @@
             </article>
 
             <article class="admin-panel dashboard-option-panel">
-                <h3><i class="fas fa-file-shield"></i> Log Integrity Monitor</h3>
-                <ul class="dashboard-list compact">
-                    <li class="dashboard-list-item"><span>Archive table ready</span><strong>{{ 'Yes' if dashboard_extras['audit_officer']['integrity_monitor']['archive_table_ready'] else 'No' }}</strong></li>
-                    <li class="dashboard-list-item"><span>Archived rows</span><strong>{{ dashboard_extras['audit_officer']['integrity_monitor']['archived_rows'] }}</strong></li>
-                    <li class="dashboard-list-item"><span>Old active logs</span><strong>{{ dashboard_extras['audit_officer']['integrity_monitor']['active_old_logs'] }}</strong></li>
-                    <li class="dashboard-list-item"><span>Audit file present</span><strong>{{ 'Yes' if dashboard_extras['audit_officer']['integrity_monitor']['log_file_exists'] else 'No' }}</strong></li>
-                    <li class="dashboard-list-item"><span>Rotation backups</span><strong>{{ dashboard_extras['audit_officer']['integrity_monitor']['rotation_backups'] }}</strong></li>
-                </ul>
-            </article>
-
-            <article class="admin-panel dashboard-option-panel">
                 <h3><i class="fas fa-radiation"></i> Top Risky Entities</h3>
                 <ul class="dashboard-list compact">
-                    {% for row in dashboard_extras['audit_officer']['top_risky_entities'] %}
+                    {% for row in dashboard_extras['administrator']['top_risky_entities'] %}
                     <li class="dashboard-list-item">
                         <span>{{ row['resource'] }}</span>
                         <strong>{{ row['total'] }}</strong>
                     </li>
                     {% endfor %}
-                    {% if not dashboard_extras['audit_officer']['top_risky_entities'] %}
+                    {% if not dashboard_extras['administrator']['top_risky_entities'] %}
                     <li class="dashboard-empty-state">No risky entities identified in the selected window.</li>
                     {% endif %}
                 </ul>
             </article>
+            </div>
+
+            <p class="dashboard-panel-group-label">2 · Investigation &amp; log integrity</p>
+            <div class="role-grid role-grid-two role-advanced-grid">
+            <article class="admin-panel dashboard-option-panel">
+                <h3><i class="fas fa-th"></i> Suspicious Activity Heatmap</h3>
+                <ul class="dashboard-list compact">
+                    {% for row in dashboard_extras['administrator']['activity_heatmap'] %}
+                    <li class="dashboard-list-item">
+                        <span>{{ row['location'] }} @ {{ "%02d"|format(row['hour']) }}:00</span>
+                        <strong>{{ row['total'] }}</strong>
+                    </li>
+                    {% endfor %}
+                    {% if not dashboard_extras['administrator']['activity_heatmap'] %}
+                    <li class="dashboard-empty-state">No recent hotspot activity.</li>
+                    {% endif %}
+                </ul>
+            </article>
+
+            <article class="admin-panel dashboard-option-panel">
+                <h3><i class="fas fa-file-shield"></i> Log Integrity Monitor</h3>
+                <ul class="dashboard-list compact">
+                    <li class="dashboard-list-item"><span>Archive table ready</span><strong>{{ 'Yes' if dashboard_extras['administrator']['integrity_monitor']['archive_table_ready'] else 'No' }}</strong></li>
+                    <li class="dashboard-list-item"><span>Archived rows</span><strong>{{ dashboard_extras['administrator']['integrity_monitor']['archived_rows'] }}</strong></li>
+                    <li class="dashboard-list-item"><span>Old active logs</span><strong>{{ dashboard_extras['administrator']['integrity_monitor']['active_old_logs'] }}</strong></li>
+                    <li class="dashboard-list-item"><span>Audit file present</span><strong>{{ 'Yes' if dashboard_extras['administrator']['integrity_monitor']['log_file_exists'] else 'No' }}</strong></li>
+                    <li class="dashboard-list-item"><span>Rotation backups</span><strong>{{ dashboard_extras['administrator']['integrity_monitor']['rotation_backups'] }}</strong></li>
+                </ul>
+            </article>
+            </div>
             </div>
         </details>
         {% endif %}
@@ -887,30 +986,44 @@
 
         <details class="dashboard-collapsible role-grid-bottom">
             <summary><i class="fas fa-chevron-right"></i> Security Overview</summary>
+            <div class="dashboard-panel-stack">
+            {% if has_role('administrator') %}
+            <p class="dashboard-panel-group-label">Administration shortcuts</p>
+            <nav class="dashboard-admin-shortcuts" aria-label="Administration shortcuts">
+                <a class="btn btn-sm btn-admin-date-reset" href="{{ url_for('view_audit_logs') }}"><i class="fas fa-shield-alt"></i> Audit Logs</a>
+                <a class="btn btn-sm btn-admin-date-reset" href="{{ url_for('view_financial_audit') }}"><i class="fas fa-balance-scale"></i> Financial Audit</a>
+                <a class="btn btn-sm btn-admin-date-reset" href="{{ url_for('manage_users') }}"><i class="fas fa-users"></i> Manage Users</a>
+                <a class="btn btn-sm btn-admin-date-reset" href="{{ url_for('configure_system_settings') }}"><i class="fas fa-cog"></i> System Settings</a>
+                <a class="btn btn-sm btn-admin-date-reset" href="{{ url_for('admin_privacy_requests') }}"><i class="fas fa-user-shield"></i> Privacy Requests</a>
+            </nav>
+            {% endif %}
+
+            <p class="dashboard-panel-group-label">Platform controls</p>
             <div class="role-grid role-grid-one role-grid-bottom">
             <article class="admin-panel role-panel-wide">
                 <h3><i class="fas fa-shield-alt"></i> System Security Information</h3>
                 <div class="row mt-2">
                     <div class="col-md-6">
                         <h6><i class="fas fa-lock"></i> Security Features</h6>
-                        <ul class="small">
-                            <li><strong>✓ End-to-End Encryption:</strong> All sensitive data is encrypted</li>
-                            <li><strong>✓ Role-Based Access Control:</strong> Fine-grained permission management</li>
-                            <li><strong>✓ Audit Logging:</strong> All actions are logged for compliance</li>
-                            <li><strong>✓ Session Management:</strong> 30-minute session timeout for security</li>
+                        <ul class="small dashboard-ordered-list">
+                            <li><strong>End-to-End Encryption:</strong> All sensitive data is encrypted</li>
+                            <li><strong>Role-Based Access Control:</strong> Fine-grained permission management</li>
+                            <li><strong>Audit Logging:</strong> All actions are logged for compliance</li>
+                            <li><strong>Session Management:</strong> Configurable session timeout and lockout</li>
                         </ul>
                     </div>
                     <div class="col-md-6">
                         <h6><i class="fas fa-user-secret"></i> Privacy Controls</h6>
-                        <ul class="small">
-                            <li><strong>✓ Data Minimization:</strong> Only necessary data is collected</li>
-                            <li><strong>✓ Consent Tracking:</strong> User consent is documented</li>
-                            <li><strong>✓ Access Control:</strong> Data access is restricted by role</li>
-                            <li><strong>✓ Secure Defaults:</strong> Security-first architecture</li>
+                        <ul class="small dashboard-ordered-list">
+                            <li><strong>Data Minimization:</strong> Only necessary data is collected</li>
+                            <li><strong>Consent Tracking:</strong> User consent is documented</li>
+                            <li><strong>Access Control:</strong> Data access is restricted by role</li>
+                            <li><strong>Secure Defaults:</strong> Security-first architecture</li>
                         </ul>
                     </div>
                 </div>
             </article>
+            </div>
             </div>
         </details>
     </div>
@@ -936,15 +1049,46 @@
     const employeeValues = {{ admin_data['employee_values']|tojson }};
 
     const isLightTheme = document.documentElement.classList.contains('theme-light') || (document.body && document.body.classList.contains('theme-light'));
-    const chartText = isLightTheme ? '#3b556f' : '#dbe9f7';
-    const gridColor = isLightTheme ? 'rgba(92, 126, 156, 0.2)' : 'rgba(144, 184, 222, 0.16)';
-    const emptyChartColor = isLightTheme ? '#a4bdd1' : '#365a77';
+    const chartText = isLightTheme ? '#3b556f' : '#dfeeff';
+    const gridColor = isLightTheme ? 'rgba(92, 126, 156, 0.2)' : 'rgba(98, 148, 189, 0.22)';
+    const emptyChartColor = isLightTheme ? '#a4bdd1' : '#2a4c69';
+    const accentMain = '#48c4ff';
+    const accentAlt = '#36d6c6';
+    const tooltipTheme = {
+        backgroundColor: 'rgba(8, 22, 36, 0.95)',
+        titleColor: '#f2f8ff',
+        bodyColor: '#d8e9fb',
+        borderColor: 'rgba(72, 196, 255, 0.4)',
+        borderWidth: 1,
+        padding: 10,
+        displayColors: false,
+        cornerRadius: 8,
+    };
+
+    const makeGradient = (ctx, height, start, end) => {
+        const gradient = ctx.createLinearGradient(0, 0, 0, height);
+        gradient.addColorStop(0, start);
+        gradient.addColorStop(1, end);
+        return gradient;
+    };
+
+    const makeBarGradient = (canvas, color) => {
+        const ctx = canvas.getContext('2d');
+        const height = canvas.height || 200;
+        return makeGradient(ctx, height, color, 'rgba(8, 28, 45, 0.2)');
+    };
 
     Chart.defaults.color = chartText;
     Chart.defaults.font.family = 'Jost, sans-serif';
 
     const trendCanvas = document.getElementById('adminTrendChart');
     if (trendCanvas) {
+        const trendGradient = makeGradient(
+            trendCanvas.getContext('2d'),
+            trendCanvas.height || 180,
+            'rgba(72, 196, 255, 0.35)',
+            'rgba(72, 196, 255, 0)'
+        );
         new Chart(trendCanvas, {
             type: 'line',
             data: {
@@ -952,20 +1096,32 @@
                 datasets: [{
                     label: 'Requests',
                     data: trendValues,
-                    borderColor: '#2a86b8',
-                    backgroundColor: 'rgba(42, 134, 184, 0.22)',
+                    borderColor: accentMain,
+                    backgroundColor: trendGradient,
                     fill: true,
-                    tension: 0.4,
-                    pointRadius: 2,
-                    pointBackgroundColor: '#7bc3f3'
+                    tension: 0.35,
+                    borderWidth: 2.5,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    pointBackgroundColor: '#9be6ff'
                 }]
             },
             options: {
                 maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: tooltipTheme
+                },
                 scales: {
-                    x: { grid: { color: gridColor }, ticks: { color: chartText } },
-                    y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: chartText, precision: 0 } }
+                    x: {
+                        grid: { color: gridColor },
+                        ticks: { color: chartText, font: { size: 11, weight: 600 } }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: gridColor },
+                        ticks: { color: chartText, precision: 0, font: { size: 11, weight: 600 } }
+                    }
                 }
             }
         });
@@ -980,19 +1136,25 @@
                 datasets: [{
                     data: categoryValues.length ? categoryValues : [1],
                     backgroundColor: categoryValues.length ? categoryColors : [emptyChartColor],
-                    borderWidth: 0
+                    borderWidth: 2,
+                    borderColor: isLightTheme ? '#f4f7fb' : 'rgba(6, 22, 35, 0.7)',
+                    hoverOffset: 6
                 }]
             },
             options: {
                 maintainAspectRatio: false,
-                cutout: '68%',
-                plugins: { legend: { display: false } }
+                cutout: '72%',
+                plugins: {
+                    legend: { display: false },
+                    tooltip: tooltipTheme
+                }
             }
         });
     }
 
     const employeeCanvas = document.getElementById('adminEmployeeChart');
     if (employeeCanvas) {
+        const barGradient = makeBarGradient(employeeCanvas, accentMain);
         new Chart(employeeCanvas, {
             type: 'bar',
             data: {
@@ -1000,17 +1162,22 @@
                 datasets: [{
                     label: 'Requests',
                     data: employeeValues.length ? employeeValues : [0],
-                    backgroundColor: '#2a86b8',
-                    borderRadius: 6,
-                    maxBarThickness: 24
+                    backgroundColor: barGradient,
+                    borderRadius: 8,
+                    maxBarThickness: 28,
+                    barPercentage: 0.7,
+                    categoryPercentage: 0.7
                 }]
             },
             options: {
                 maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: tooltipTheme
+                },
                 scales: {
-                    x: { grid: { display: false }, ticks: { color: chartText } },
-                    y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: chartText, precision: 0 } }
+                    x: { grid: { display: false }, ticks: { color: chartText, font: { size: 11, weight: 600 } } },
+                    y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: chartText, precision: 0, font: { size: 11, weight: 600 } } }
                 }
             }
         });
@@ -1019,7 +1186,6 @@
 </script>
 {% endif %}
 
-{% if not has_role('administrator') %}
 <script>
 (() => {
     if (typeof Chart === 'undefined') {
@@ -1027,9 +1193,44 @@
     }
 
     const isLightTheme = document.documentElement.classList.contains('theme-light') || (document.body && document.body.classList.contains('theme-light'));
-    const chartText = isLightTheme ? '#3b556f' : '#dbe9f7';
-    const gridColor = isLightTheme ? 'rgba(92, 126, 156, 0.2)' : 'rgba(144, 184, 222, 0.16)';
-    const emptyChartColor = isLightTheme ? '#a4bdd1' : '#365a77';
+    const chartText = isLightTheme ? '#3b556f' : '#dfeeff';
+    const gridColor = isLightTheme ? 'rgba(92, 126, 156, 0.2)' : 'rgba(98, 148, 189, 0.22)';
+    const emptyChartColor = isLightTheme ? '#a4bdd1' : '#2a4c69';
+    const tooltipTheme = {
+        backgroundColor: 'rgba(8, 22, 36, 0.95)',
+        titleColor: '#f2f8ff',
+        bodyColor: '#d8e9fb',
+        borderColor: 'rgba(72, 196, 255, 0.4)',
+        borderWidth: 1,
+        padding: 10,
+        displayColors: false,
+        cornerRadius: 8,
+    };
+    const legendStyle = {
+        position: 'bottom',
+        labels: {
+            color: chartText,
+            usePointStyle: true,
+            pointStyle: 'circle',
+            boxWidth: 8,
+            boxHeight: 8,
+            padding: 18,
+            font: { size: 11, weight: 600 }
+        }
+    };
+
+    const makeGradient = (ctx, height, start, end) => {
+        const gradient = ctx.createLinearGradient(0, 0, 0, height);
+        gradient.addColorStop(0, start);
+        gradient.addColorStop(1, end);
+        return gradient;
+    };
+
+    const makeBarGradient = (canvas, color) => {
+        const ctx = canvas.getContext('2d');
+        const height = canvas.height || 200;
+        return makeGradient(ctx, height, color, 'rgba(8, 28, 45, 0.2)');
+    };
     Chart.defaults.color = chartText;
     Chart.defaults.font.family = 'Jost, sans-serif';
 
@@ -1053,14 +1254,17 @@
                 datasets: [{
                     data: series.values,
                     backgroundColor: series.empty ? [emptyChartColor] : colors,
-                    borderWidth: 0
+                    borderWidth: 2,
+                    borderColor: isLightTheme ? '#f4f7fb' : 'rgba(6, 22, 35, 0.7)',
+                    hoverOffset: 6
                 }]
             },
             options: {
                 maintainAspectRatio: false,
-                cutout: '68%',
+                cutout: '72%',
                 plugins: {
-                    legend: { position: 'bottom', labels: { color: chartText } }
+                    legend: legendStyle,
+                    tooltip: tooltipTheme
                 }
             }
         });
@@ -1072,6 +1276,7 @@
             return;
         }
         const series = normalizeSeries(labels, values);
+        const barGradient = makeBarGradient(canvas, color);
         new Chart(canvas, {
             type: 'bar',
             data: {
@@ -1079,17 +1284,19 @@
                 datasets: [{
                     label: datasetLabel,
                     data: series.values,
-                    backgroundColor: color,
+                    backgroundColor: barGradient,
                     borderRadius: 8,
-                    maxBarThickness: 30
+                    maxBarThickness: 30,
+                    barPercentage: 0.7,
+                    categoryPercentage: 0.7
                 }]
             },
             options: {
                 maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
+                plugins: { legend: { display: false }, tooltip: tooltipTheme },
                 scales: {
-                    x: { grid: { display: false }, ticks: { color: chartText } },
-                    y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: chartText } }
+                    x: { grid: { display: false }, ticks: { color: chartText, font: { size: 11, weight: 600 } } },
+                    y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: chartText, font: { size: 11, weight: 600 } } }
                 }
             }
         });
@@ -1102,6 +1309,8 @@
         }
         const firstSeries = normalizeSeries(labels, firstValues);
         const secondSeries = normalizeSeries(labels, secondValues);
+        const firstGradient = makeBarGradient(canvas, '#48c4ff');
+        const secondGradient = makeBarGradient(canvas, '#36d6c6');
         new Chart(canvas, {
             type: 'bar',
             data: {
@@ -1110,27 +1319,32 @@
                     {
                         label: firstLabel,
                         data: firstSeries.values,
-                        backgroundColor: '#2a86b8',
+                        backgroundColor: firstGradient,
                         borderRadius: 6,
                         maxBarThickness: 24,
+                        barPercentage: 0.7,
+                        categoryPercentage: 0.7,
                     },
                     {
                         label: secondLabel,
                         data: secondSeries.values,
-                        backgroundColor: '#2baab1',
+                        backgroundColor: secondGradient,
                         borderRadius: 6,
                         maxBarThickness: 24,
+                        barPercentage: 0.7,
+                        categoryPercentage: 0.7,
                     }
                 ]
             },
             options: {
                 maintainAspectRatio: false,
                 plugins: {
-                    legend: { position: 'bottom', labels: { color: chartText } }
+                    legend: legendStyle,
+                    tooltip: tooltipTheme
                 },
                 scales: {
-                    x: { grid: { display: false }, ticks: { color: chartText } },
-                    y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: chartText } }
+                    x: { grid: { display: false }, ticks: { color: chartText, font: { size: 11, weight: 600 } } },
+                    y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: chartText, font: { size: 11, weight: 600 } } }
                 }
             }
         });
@@ -1142,20 +1356,20 @@
         'employeeStatusChart',
         employeeCharts.status_labels || [],
         employeeCharts.status_values || [],
-        ['#f2c94c', '#2ecc71', '#e36159']
+        ['#f6c453', '#6ee7b7', '#f26a6a']
     );
     renderBar(
         'employeeCategoryChart',
         employeeCharts.category_labels || [],
         employeeCharts.category_values || [],
-        '#2baab1',
+        '#36d6c6',
         'Spend ($)'
     );
     renderDoughnut(
         'employeeReceiptChart',
         employeeCharts.receipt_labels || [],
         employeeCharts.receipt_values || [],
-        ['#2a86b8', '#e36159']
+        ['#48c4ff', '#f26a6a']
     );
     {% elif has_role('line_manager') %}
     const lineManagerCharts = {{ role_chart_data.get('line_manager', {})|tojson }};
@@ -1163,21 +1377,21 @@
         'lineManagerSpendChart',
         lineManagerCharts.spend_labels || [],
         lineManagerCharts.spend_values || [],
-        '#2a86b8',
+        '#48c4ff',
         'Amount ($)'
     );
     renderBar(
         'lineManagerEmployeeAgingChart',
         lineManagerCharts.employee_labels || [],
         lineManagerCharts.employee_days || [],
-        '#f2c94c',
+        '#f6c453',
         'Avg Days'
     );
     renderBar(
         'lineManagerProjectAgingChart',
         lineManagerCharts.project_labels || [],
         lineManagerCharts.project_days || [],
-        '#2baab1',
+        '#36d6c6',
         'Avg Days'
     );
     {% elif has_role('finance_manager') %}
@@ -1186,14 +1400,14 @@
         'financePipelineChart',
         financeCharts.pipeline_labels || [],
         financeCharts.pipeline_values || [],
-        '#2a86b8',
+        '#48c4ff',
         'Amount ($)'
     );
     renderDoughnut(
         'financeEscalationChart',
         financeCharts.risk_labels || [],
         financeCharts.risk_values || [],
-        ['#f2c94c', '#e36159']
+        ['#f6c453', '#f26a6a']
     );
     renderGroupedBar(
         'financeVarianceChart',
@@ -1203,32 +1417,31 @@
         'Spend',
         financeCharts.variance_spend || []
     );
-    {% elif has_role('audit_officer') %}
-    const auditCharts = {{ role_chart_data.get('audit_officer', {})|tojson }};
+    {% elif has_role('administrator') %}
+    const auditCharts = {{ role_chart_data.get('administrator', {})|tojson }};
     renderDoughnut(
         'auditUnattendedChart',
         auditCharts.unattended_labels || [],
         auditCharts.unattended_values || [],
-        ['#2ecc71', '#f2c94c', '#e36159']
+        ['#6ee7b7', '#f6c453', '#f26a6a']
     );
     renderBar(
         'auditRiskChart',
         auditCharts.risk_labels || [],
         auditCharts.risk_values || [],
-        '#e36159',
+        '#f26a6a',
         'Risk Score'
     );
     renderBar(
         'auditEntityChart',
         auditCharts.entity_labels || [],
         auditCharts.entity_values || [],
-        '#2a86b8',
+        '#48c4ff',
         'Events'
     );
     {% endif %}
 })();
 </script>
-{% endif %}
 
 <script>
 (() => {

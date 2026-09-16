@@ -5,6 +5,16 @@ __pycache__/
 *.log
 audit.log*
 bandit-report.json
+bandit-report.txt
+bandit-baseline.txt
+bandit-remediated.txt
+bandit-test.txt
+pip-audit-report.txt
+pip-audit-baseline.txt
+pip-audit-remediated.txt
+snyk-report.txt
+snyk-baseline.txt
+snyk-remediated.txt
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

@@ -39,6 +39,15 @@
                     <a class="btn btn-sm btn-primary" href="{{ url_for('view_financial_audit') }}">
                         <i class="fas fa-balance-scale"></i> Financial Audit
                     </a>
+                    {% if suspicious_only %}
+                    <a class="btn btn-sm btn-secondary" href="{{ url_for('view_audit_logs') }}">
+                        <i class="fas fa-list"></i> All Activity
+                    </a>
+                    {% else %}
+                    <a class="btn btn-sm btn-outline-danger" href="{{ url_for('view_audit_logs', suspicious=1) }}">
+                        <i class="fas fa-exclamation-triangle"></i> Suspicious Accounts
+                    </a>
+                    {% endif %}
                     {% if attendance_ready %}
                     <form method="POST" action="{{ url_for('attend_suspicious_audit_logs') }}" class="d-inline">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -199,7 +208,11 @@
         <ul class="pagination justify-content-center">
             {% if page > 1 %}
             <li class="page-item">
+                {% if suspicious_only %}
+                <a class="page-link" href="{{ url_for('view_audit_logs', page=page-1, suspicious=1) }}">Previous</a>
+                {% else %}
                 <a class="page-link" href="{{ url_for('view_audit_logs', page=page-1) }}">Previous</a>
+                {% endif %}
             </li>
             {% else %}
             <li class="page-item disabled">
@@ -214,14 +227,22 @@
                 </li>
                 {% else %}
                 <li class="page-item">
+                    {% if suspicious_only %}
+                    <a class="page-link" href="{{ url_for('view_audit_logs', page=p, suspicious=1) }}">{{ p }}</a>
+                    {% else %}
                     <a class="page-link" href="{{ url_for('view_audit_logs', page=p) }}">{{ p }}</a>
+                    {% endif %}
                 </li>
                 {% endif %}
             {% endfor %}
 
             {% if page < total_pages %}
             <li class="page-item">
+                {% if suspicious_only %}
+                <a class="page-link" href="{{ url_for('view_audit_logs', page=page+1, suspicious=1) }}">Next</a>
+                {% else %}
                 <a class="page-link" href="{{ url_for('view_audit_logs', page=page+1) }}">Next</a>
+                {% endif %}
             </li>
             {% else %}
             <li class="page-item disabled">

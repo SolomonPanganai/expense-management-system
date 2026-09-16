@@ -266,12 +266,25 @@ The application will be available at `http://localhost:5000`
 
 ---
 
-## 👤 Default Credentials
+## 👤 Test Accounts (Evaluation)
 
-**Email:** `admin@expenses.local`  
-**Password:** `Admin@123`
+The project uses **real email accounts** for testing (MFA and verification mail work).  
+No `@expenses.local` demo users are seeded.
 
-⚠️ **IMPORTANT:** Change the admin password immediately after first login!
+| Role | Email | Password |
+|------|-------|----------|
+| Administrator | `solomonmupona0@gmail.com` | `Admin@123` |
+| Line Manager | `solomon.mupona@students.uz.ac.zw` | `Manager@123` |
+| Finance Manager | `doesntmatter.chigubu@students.uz.ac.zw` | `Finance@123` |
+| Employee | `clayton.john@students.uz.ac.zw` | `Employee@123` |
+| Line Manager | `sokosolo2211@gmail.com` | `Manager@123` |
+| Employee | `marketplacebamboo@gmail.com` | `Employee@123` |
+
+Reset or verify:
+
+```bash
+python init_db.py
+```
 
 ---
 

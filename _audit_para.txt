@@ -1,0 +1,40 @@
+6: Table 4.1 summarises what was in scope versus deliberately excluded. Functional expense workflow, reporting, m
+10: Validation employed three complementary evaluation streams derived from the DSR framework. Stream 1 verifies t
+20: Development and validation were performed on the machine summarised in Table 4.4 and shown in Figure 4.1. Spec
+25: Figure 4.1 confirms the development host used for implementation and security testing. The HP ProBook 450 G9 w
+32: Figure 4.2 shows the output of the PowerShell verification script (scripts/verify_technology_stack.ps1) execut
+34: Development and evaluation took place within the Zimbabwean SaaS context. Local privacy regulation remains com
+37: Development proceeded iteratively with security hardening integrated from early cycles: (1) authentication, RB
+41: Security scanning (Bandit, pip-audit, and Snyk CLI) was executed locally on the development machine using scri
+45: The prototype supports four roles: Employee, Line Manager, Finance Manager, and Administrator. Access to expen
+50: Login lockout after failed attempts per email/IP window (default five; configurable via max_login_attempts in 
+54: Security and workflow parameters are persisted in the security_settings table and exposed only to the Administ
+58: 4.4.4 Audit and Privacy
+59: Audit logs record action, user, IP, location, and redacted details.
+63: The expense module provides realistic context for RBAC and audit controls. Only three approval scenarios were 
+64: Table 4.7  Expense flow — three proof-of-concept scenarios (seeded test users)
+72: Screenshots are limited to security-critical interfaces plus one capture per expense-flow scenario (Table 4.7)
+77: Figure 4.5 shows the login interface, the primary entry point for authentication controls including bcrypt cre
+85: Figure 4.7  Audit logs
+86: Figure 4.7 shows the administrator audit log view, demonstrating tamper-evident recording of user actions with
+98: Figure 4.10a shows the administrator-only Configuration screen (Settings → Configuration). Boolean controls (M
+109: Testing prioritised security controls mapped to the SRTM. The three expense scenarios in Table 4.7 were verifi
+121: Table 4.13  Audit test (AUD)
+128: Figure 4.14 shows an excerpt from the completed manual security test log (Appendix F), recording pass/fail res
+129: 4.7 Security and Privacy Validation
+131: 4.7.1 Defence-in-Depth Stack
+134: 4.7.2 SRTM Evaluation Summary
+138: 4.7.3 Bandit (SAST)
+144: Figure 4.15 captures the initial Bandit static analysis run before remediation, showing findings by severity. 
+148: 4.7.4 OWASP ZAP (DAST)
+149: Dynamic testing followed Appendix C (OWASP ZAP Guide). Figures 4.19 and 4.20 pair baseline and post-remediatio
+150: Table 4.18  OWASP ZAP findings summary
+153: Figure 4.18  ZAP — scan scope and target
+154: Figure 4.18 defines the OWASP ZAP scan scope and authenticated target URL for dynamic testing.
+156: Figure 4.19  OWASP ZAP — baseline alerts overview
+157: Figure 4.19 lists ZAP alert counts by risk level after the first (baseline) dynamic scan.
+158: [Insert Figure 4.20  OWASP ZAP — post-remediation alerts overview]
+159: Figure 4.20  OWASP ZAP — post-remediation alerts overview
+160: Figure 4.20 shows ZAP results after configuration and application fixes, evidencing reduced High/Medium alerts
+161: 4.7.5 Snyk and pip-audit (SCA)
+162: Software composition analysis combined Snyk CLI (Appendix D) with pip-audit against requirements.txt. Figures 

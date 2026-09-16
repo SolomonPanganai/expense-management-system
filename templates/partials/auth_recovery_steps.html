@@ -1,0 +1,15 @@
+{# current_step: 1 = request link, 2 = check email, 3 = set password #}
+<ol class="auth-recovery-steps" aria-label="Password recovery progress">
+    <li class="{% if current_step == 1 %}is-active{% elif current_step > 1 %}is-done{% endif %}">
+        <span class="auth-step-num">1</span>
+        <span class="auth-step-label">Request link</span>
+    </li>
+    <li class="{% if current_step == 2 %}is-active{% elif current_step > 2 %}is-done{% endif %}">
+        <span class="auth-step-num">2</span>
+        <span class="auth-step-label">Check email</span>
+    </li>
+    <li class="{% if current_step == 3 %}is-active{% elif current_step > 3 %}is-done{% endif %}">
+        <span class="auth-step-num">3</span>
+        <span class="auth-step-label">New password</span>
+    </li>
+</ol>

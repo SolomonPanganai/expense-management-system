@@ -1,0 +1,9 @@
+bcrypt==4.2.0
+cryptography==43.0.3
+Flask==2.3.3
+Flask-MySQLdb==2.0.0
+gunicorn==22.0.0
+mysql-connector-python==8.4.0
+PyJWT==2.10.1
+python-dotenv==1.0.1
+Werkzeug==2.3.8

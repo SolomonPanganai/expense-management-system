@@ -129,22 +129,32 @@
                     <p>
                         <i class="fas fa-lock text-success"></i>
                         <strong>Password Last Changed:</strong><br>
-                        <small class="text-muted">Change regularly for security</small>
+                        <small class="text-muted">{{ security_status['password_changed_at'] }}</small>
+                    </p>
+                    <p>
+                        <i class="fas fa-hourglass-half text-info"></i>
+                        <strong>Password Retention (max age):</strong><br>
+                        <small class="text-muted">{{ security_status['password_retention_days'] }} days (administrator setting)</small>
+                    </p>
+                    <p>
+                        <i class="fas fa-calendar-check text-{{ security_status['password_expiry_class'] }}"></i>
+                        <strong>Password Expires:</strong><br>
+                        <small class="text-muted">{{ security_status['password_expires_at'] }}</small>
                     </p>
                     <p>
                         <i class="fas fa-2fa text-warning"></i>
                         <strong>Two-Factor Authentication:</strong><br>
-                        <span class="badge bg-danger">Not Enabled</span>
+                        <span class="badge bg-{{ security_status['mfa_class'] }}">{{ security_status['mfa_label'] }}</span>
                     </p>
                     <p>
                         <i class="fas fa-clock text-info"></i>
                         <strong>Session Timeout:</strong><br>
-                        <small class="text-muted">30 minutes of inactivity</small>
+                        <small class="text-muted">{{ security_status['session_timeout_minutes'] }} minutes of inactivity</small>
                     </p>
                     <p>
                         <i class="fas fa-check-circle text-success"></i>
                         <strong>Account Status:</strong><br>
-                        <span class="badge bg-success">Active</span>
+                        <span class="badge bg-{{ security_status['account_class'] }}">{{ security_status['account_label'] }}</span>
                     </p>
                 </div>
             </div>
@@ -168,6 +178,9 @@
                         <i class="fas fa-check text-success"></i>
                         <strong>Access Control:</strong> Role-based permissions apply.
                     </p>
+                    <a class="btn btn-sm btn-outline-primary mt-3" href="{{ url_for('privacy_center') }}">
+                        <i class="fas fa-user-shield"></i> Open Privacy Center
+                    </a>
                 </div>
             </div>
         </div>

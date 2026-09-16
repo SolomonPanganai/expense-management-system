@@ -16,6 +16,13 @@
             <h2>Register</h2>
             <p class="auth-sub">Set up your account to submit and manage expense claims</p>
 
+            <div class="auth-recovery-note mb-3">
+                <i class="fas fa-user-clock"></i>
+                <strong>After you register:</strong> an administrator must activate your account.
+                Sign-in details (temporary password) will be <strong>emailed to you</strong>.
+                On first login you will set your own personal password before using the system.
+            </div>
+
             <form method="post" action="{{ url_for('register') }}" id="registerForm">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="row">
@@ -57,24 +64,46 @@
                 <div class="row">
                     <div class="col-md-6 mb-3">
                         <label for="department" class="form-label">Department</label>
-                        <input
-                            type="text"
-                            class="form-control"
-                            id="department"
-                            name="department"
-                            placeholder="Finance"
-                        >
+                        <select class="form-select" id="department" name="department">
+                            <option value="">Select department</option>
+                            {% if departments %}
+                            {% for dept in departments %}
+                            <option value="{{ dept['department_name'] }}">{{ dept['department_name'] }}</option>
+                            {% endfor %}
+                            {% else %}
+                            <option value="" disabled>No departments available</option>
+                            {% endif %}
+                        </select>
                     </div>
                     <div class="col-md-6 mb-3">
                         <label for="branch" class="form-label">Branch</label>
-                        <input
-                            type="text"
-                            class="form-control"
-                            id="branch"
-                            name="branch"
-                            placeholder="Head Office"
-                        >
+                        <select class="form-select" id="branch" name="branch">
+                            <option value="">Select branch</option>
+                            {% if branches %}
+                            {% for branch in branches %}
+                            <option value="{{ branch['branch_name'] }}">{{ branch['branch_name'] }}</option>
+                            {% endfor %}
+                            {% else %}
+                            <option value="" disabled>No branches available</option>
+                            {% endif %}
+                        </select>
                     </div>
+                </div>
+                <div class="mb-3">
+                    <label for="line_manager_id" class="form-label">Line Manager</label>
+                    <select class="form-select" id="line_manager_id" name="line_manager_id">
+                        <option value="">Select line manager</option>
+                        {% if managers %}
+                        {% for manager in managers %}
+                        <option value="{{ manager['id'] }}">
+                            {{ manager['username'] }}{% if manager['surname'] %} {{ manager['surname'] }}{% endif %} ({{ role_label(manager['role']) }})
+                        </option>
+                        {% endfor %}
+                        {% else %}
+                        <option value="" disabled>No managers available</option>
+                        {% endif %}
+                    </select>
+                    <small class="form-text text-muted">Optional. You can update this later from the admin console.</small>
                 </div>
                 <div class="mb-3">
                     <label for="phone_number" class="form-label">Phone Number</label>

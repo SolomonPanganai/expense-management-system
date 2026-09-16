@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+
+{% block title %}Organization - Expense Management System{% endblock %}
+
+{% block content %}
+<section class="content-header">
+    <div>
+        <h1><i class="fas fa-sitemap"></i> Organization Setup</h1>
+        <p>Manage branches, departments, and expense categories in one place. Projects are managed separately.</p>
+    </div>
+</section>
+
+<section class="content-body">
+    {% set active_hub = 'organization' %}
+    {% include 'admin_nav.html' %}
+
+    <ul class="nav nav-tabs mb-3" role="tablist">
+        <li class="nav-item">
+            <a class="nav-link {% if active_tab == 'branches' %}active{% endif %}" href="{{ url_for('admin_organization', tab='branches') }}">
+                <i class="fas fa-code-branch"></i> Branches ({{ branches|length }})
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {% if active_tab == 'departments' %}active{% endif %}" href="{{ url_for('admin_organization', tab='departments') }}">
+                <i class="fas fa-building"></i> Departments ({{ departments|length }})
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {% if active_tab == 'categories' %}active{% endif %}" href="{{ url_for('admin_organization', tab='categories') }}">
+                <i class="fas fa-tags"></i> Expense Categories ({{ categories|length }})
+            </a>
+        </li>
+    </ul>
+
+    {% if active_tab == 'branches' %}
+    <div class="row g-3">
+        <div class="col-lg-4">
+            <div class="card shadow-sm h-100">
+                <div class="card-header"><strong>Add Branch</strong></div>
+                <div class="card-body">
+                    <form method="post" action="{{ url_for('create_branch') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <label class="form-label" for="branch_name">Branch name</label>
+                        <input class="form-control mb-3" id="branch_name" name="branch_name" placeholder="e.g., Harare Central" required>
+                        <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> Save branch</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-8">
+            <div class="card shadow-sm">
+                <div class="card-header"><strong>All branches</strong></div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead class="table-light">
+                            <tr><th>Name</th><th>Status</th><th>Update</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for branch in branches %}
+                            <tr>
+                                <td>{{ branch['branch_name'] }}</td>
+                                <td>
+                                    <span class="badge bg-{% if branch['status'] == 'active' %}success{% else %}secondary{% endif %}">{{ branch['status']|title }}</span>
+                                </td>
+                                <td>
+                                    <form method="post" action="{{ url_for('update_branch', branch_id=branch['id']) }}" class="row g-2 align-items-center">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <div class="col-md-5"><input class="form-control form-control-sm" name="branch_name" value="{{ branch['branch_name'] }}" required></div>
+                                        <div class="col-md-4">
+                                            <select class="form-select form-select-sm" name="status">
+                                                <option value="active" {% if branch['status'] == 'active' %}selected{% endif %}>Active</option>
+                                                <option value="inactive" {% if branch['status'] == 'inactive' %}selected{% endif %}>Inactive</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-3"><button class="btn btn-sm btn-outline-primary w-100" type="submit">Save</button></div>
+                                    </form>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="3" class="text-center text-muted py-3">No branches yet. Add your first branch.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if active_tab == 'departments' %}
+    <div class="row g-3">
+        <div class="col-lg-4">
+            <div class="card shadow-sm h-100">
+                <div class="card-header"><strong>Add Department</strong></div>
+                <div class="card-body">
+                    <form method="post" action="{{ url_for('create_department') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="mb-2">
+                            <label class="form-label">Department name</label>
+                            <input class="form-control" name="department_name" required placeholder="e.g., Operations">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label">Budget (USD)</label>
+                            <input class="form-control" name="budget" type="number" step="0.01" min="0" value="0">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label">Branch</label>
+                            <select class="form-select" name="branch_id">
+                                <option value="">— Optional —</option>
+                                {% for branch in branches if branch['status'] == 'active' %}
+                                <option value="{{ branch['id'] }}">{{ branch['branch_name'] }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Department manager</label>
+                            <select class="form-select" name="manager_id">
+                                <option value="">— Optional —</option>
+                                {% for manager in line_managers %}
+                                <option value="{{ manager['id'] }}">{{ manager['username'] }} {{ manager['surname'] or '' }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> Save department</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-8">
+            <div class="card shadow-sm">
+                <div class="card-header"><strong>All departments</strong></div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead class="table-light">
+                            <tr><th>Department</th><th>Budget</th><th>Branch</th><th>Manager</th><th>Status</th><th>Update</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for dept in departments %}
+                            <tr>
+                                <td colspan="6" class="p-2">
+                                    <form method="post" action="{{ url_for('update_department', department_id=dept['id']) }}" class="border rounded p-2">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <div class="row g-2">
+                                            <div class="col-md-4"><input class="form-control form-control-sm" name="department_name" value="{{ dept['department_name'] }}" required></div>
+                                            <div class="col-md-2"><input class="form-control form-control-sm" name="budget" type="number" step="0.01" min="0" value="{{ dept['budget'] or 0 }}"></div>
+                                            <div class="col-md-2">
+                                                <select class="form-select form-select-sm" name="branch_id">
+                                                    <option value="">All</option>
+                                                    {% for branch in branches %}
+                                                    <option value="{{ branch['id'] }}" {% if dept['branch_id'] == branch['id'] %}selected{% endif %}>{{ branch['branch_name'] }}</option>
+                                                    {% endfor %}
+                                                </select>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <select class="form-select form-select-sm" name="manager_id">
+                                                    <option value="">None</option>
+                                                    {% for manager in line_managers %}
+                                                    <option value="{{ manager['id'] }}" {% if dept['manager_id'] == manager['id'] %}selected{% endif %}>{{ manager['username'] }}</option>
+                                                    {% endfor %}
+                                                </select>
+                                            </div>
+                                            <div class="col-md-1">
+                                                <select class="form-select form-select-sm" name="status">
+                                                    <option value="active" {% if dept['status'] == 'active' %}selected{% endif %}>On</option>
+                                                    <option value="inactive" {% if dept['status'] == 'inactive' %}selected{% endif %}>Off</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-1"><button class="btn btn-sm btn-outline-primary w-100" type="submit"><i class="fas fa-save"></i></button></div>
+                                        </div>
+                                    </form>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="6" class="text-center text-muted py-3">No departments yet.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if active_tab == 'categories' %}
+    <div class="row g-3 mb-3">
+        <div class="col-12">
+            <div class="card shadow-sm">
+                <div class="card-header"><strong>Add expense category</strong></div>
+                <div class="card-body">
+                    <form method="post" action="{{ url_for('create_expense_category') }}" class="row g-2">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="col-md-3"><input class="form-control" name="category_name" placeholder="Category name" required></div>
+                        <div class="col-md-3"><input class="form-control" name="description" placeholder="Short description"></div>
+                        <div class="col-md-2">
+                            <select class="form-select" name="requires_project">
+                                <option value="1">Project required</option>
+                                <option value="0">General (no project)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <select class="form-select" name="line_manager_id">
+                                <option value="">Line manager</option>
+                                {% for manager in line_managers %}
+                                <option value="{{ manager['id'] }}">{{ manager['username'] }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <select class="form-select" name="branch_id">
+                                <option value="">All branches</option>
+                                {% for branch in branches if branch['status'] == 'active' %}
+                                <option value="{{ branch['id'] }}">{{ branch['branch_name'] }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12"><button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> Save category</button></div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="card shadow-sm">
+        <div class="card-header"><strong>All expense categories</strong></div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0">
+                <thead class="table-light">
+                    <tr><th>Category</th><th>Policy</th><th>Manager</th><th>Branch</th><th>Status</th><th>Edit</th></tr>
+                </thead>
+                <tbody>
+                    {% for category in categories %}
+                    <tr>
+                        <td colspan="6" class="p-2">
+                            <form method="post" action="{{ url_for('update_expense_category', category_id=category['id']) }}" class="border rounded p-2">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <div class="row g-2">
+                                    <div class="col-md-3"><input class="form-control form-control-sm" name="category_name" value="{{ category['category_name'] }}" required></div>
+                                    <div class="col-md-3"><input class="form-control form-control-sm" name="description" value="{{ category['description'] or '' }}" placeholder="Description"></div>
+                                    <div class="col-md-2">
+                                        <select class="form-select form-select-sm" name="requires_project">
+                                            <option value="1" {% if category['requires_project'] %}selected{% endif %}>Project</option>
+                                            <option value="0" {% if not category['requires_project'] %}selected{% endif %}>General</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-2">
+                                        <select class="form-select form-select-sm" name="line_manager_id">
+                                            <option value="">Unassigned</option>
+                                            {% for manager in line_managers %}
+                                            <option value="{{ manager['id'] }}" {% if category['line_manager_id'] == manager['id'] %}selected{% endif %}>{{ manager['username'] }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <div class="col-md-1">
+                                        <select class="form-select form-select-sm" name="status">
+                                            <option value="active" {% if category['status'] == 'active' %}selected{% endif %}>On</option>
+                                            <option value="inactive" {% if category['status'] == 'inactive' %}selected{% endif %}>Off</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-1"><button class="btn btn-sm btn-outline-primary w-100" type="submit"><i class="fas fa-save"></i></button></div>
+                                </div>
+                            </form>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6" class="text-center text-muted py-3">No categories configured.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="alert alert-info mt-4 small mb-0">
+        <strong>Setup order:</strong> Branches → Departments → Categories → Projects (assign manager & category) → Team (assign users to projects).
+    </div>
+</section>
+{% endblock %}

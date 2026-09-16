@@ -25,8 +25,29 @@
                     </h4>
                 </div>
                 <div class="card-body p-4">
+                    {% if expense_prefill %}
+                    <div class="alert alert-info" role="alert">
+                        <i class="fas fa-flask"></i>
+                        <strong>PoC prefilled:</strong> {{ expense_prefill.label }} — verify fields, attach a receipt if needed, then submit.
+                        <div class="mt-2 small">
+                            Other scenarios:
+                            <a href="{{ url_for('new_expense', scenario='a') }}">A</a> ·
+                            <a href="{{ url_for('new_expense', scenario='b') }}">B</a> ·
+                            <a href="{{ url_for('new_expense', scenario='c') }}">C</a>
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% if msg %}
+                    <div class="alert alert-danger" role="alert">
+                        <i class="fas fa-exclamation-circle"></i>
+                        {{ msg }}
+                    </div>
+                    {% endif %}
                     <form method="post" action="{{ url_for('new_expense') }}" enctype="multipart/form-data" id="expenseForm">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        {% if expense_prefill %}
+                        <input type="hidden" name="scenario" value="{{ expense_prefill.scenario_key }}">
+                        {% endif %}
                         <div class="mb-3">
                             <label for="title" class="form-label">Expense Title <span class="text-danger">*</span></label>
                             <input 
@@ -38,6 +59,7 @@
                                 placeholder="e.g., Office Supplies"
                                 minlength="3"
                                 maxlength="255"
+                                value="{{ request.form.get('title') or (expense_prefill.title if expense_prefill else '') }}"
                             >
                             <small class="form-text text-muted">Brief description of the expense</small>
                         </div>
@@ -53,7 +75,7 @@
                                 placeholder="Provide detailed information about the expense..."
                                 minlength="10"
                                 maxlength="1000"
-                            ></textarea>
+                            >{{ request.form.get('description') or (expense_prefill.description if expense_prefill else '') }}</textarea>
                             <small class="form-text text-muted">Detailed explanation of why this expense is necessary</small>
                         </div>
 
@@ -72,6 +94,7 @@
                                             step="0.01"
                                             min="0.01"
                                             placeholder="0.00"
+                                            value="{{ request.form.get('amount') or (expense_prefill.amount if expense_prefill else '') }}"
                                         >
                                     </div>
                                 </div>
@@ -82,11 +105,12 @@
                                     <label for="category_id" class="form-label">Category <span class="text-danger">*</span></label>
                                     <select class="form-select" id="category_id" name="category_id" required>
                                         <option value="">-- Select Category --</option>
+                                        {% set selected_category_id = request.form.get('category_id') or (expense_prefill.category_id|string if expense_prefill and expense_prefill.category_id else '') %}
                                         {% for category in categories %}
                                         <option
                                             value="{{ category['id'] }}"
                                             data-requires-project="{{ 1 if category['requires_project'] else 0 }}"
-                                            {% if request.form.get('category_id') == (category['id']|string) %}selected{% endif %}
+                                            {% if selected_category_id == (category['id']|string) %}selected{% endif %}
                                         >
                                             {{ category['category_name'] }}{% if not category['requires_project'] %} (General){% endif %}
                                         </option>
@@ -105,8 +129,16 @@
                                 id="expense_date" 
                                 name="expense_date" 
                                 required
+                                value="{{ request.form.get('expense_date') or (expense_prefill.expense_date if expense_prefill else '') }}"
                             >
                             <small class="form-text text-muted">When was this expense incurred?</small>
+                        </div>
+
+                        <div class="mb-3" id="approverPreview" style="display:none;">
+                            <div class="alert alert-secondary small mb-0" role="alert">
+                                <i class="fas fa-user-check"></i>
+                                <strong>Reviewer:</strong> <span id="approverPreviewText">—</span>
+                            </div>
                         </div>
 
                         <div class="mb-3">
@@ -117,6 +149,7 @@
                                 <option
                                     value="{{ project['id'] }}"
                                     data-category-id="{{ project['category_id'] or '' }}"
+                                    data-manager-name="{{ project.get('manager_display') or 'Not assigned' }}"
                                     {% if request.form.get('project_id') == (project['id']|string) %}selected{% endif %}
                                 >
                                     {{ project['project_name'] }}{% if project['category_name'] and project['category_name'] != 'Unspecified' %} · {{ project['category_name'] }}{% endif %}
@@ -195,19 +228,44 @@ const projectSelect = document.getElementById('project_id');
 const projectRequiredMark = document.getElementById('projectRequiredMark');
 const projectHelpText = document.getElementById('projectHelpText');
 
+const approverPreview = document.getElementById('approverPreview');
+const approverPreviewText = document.getElementById('approverPreviewText');
+
+function syncApproverPreview() {
+    const selectedProject = projectSelect.options[projectSelect.selectedIndex];
+    const selectedCategory = categorySelect.options[categorySelect.selectedIndex];
+    const requiresProject = selectedCategory && selectedCategory.dataset.requiresProject === '1';
+    const projectChosen = selectedProject && selectedProject.value;
+
+    if (projectChosen && requiresProject) {
+        approverPreview.style.display = 'block';
+        approverPreviewText.textContent = selectedProject.dataset.managerName || 'Project manager (not assigned yet)';
+    } else if (!requiresProject) {
+        approverPreview.style.display = 'block';
+        approverPreviewText.textContent = 'Your default line manager (general category — no project required)';
+    } else {
+        approverPreview.style.display = 'none';
+        approverPreviewText.textContent = '—';
+    }
+}
+
 function syncProjectRequirement() {
     const selectedOption = categorySelect.options[categorySelect.selectedIndex];
     const requiresProject = selectedOption && selectedOption.dataset.requiresProject === '1';
     projectSelect.required = requiresProject;
     projectRequiredMark.style.visibility = requiresProject ? 'visible' : 'hidden';
     projectHelpText.textContent = requiresProject
-        ? 'This category requires an active project allocation.'
+        ? 'This category requires an active project allocation from your assigned projects.'
         : 'Project is optional for this general category.';
+    syncApproverPreview();
 }
 
 if (categorySelect) {
     categorySelect.addEventListener('change', syncProjectRequirement);
     syncProjectRequirement();
+}
+if (projectSelect) {
+    projectSelect.addEventListener('change', syncApproverPreview);
 }
 
 // Validate form before submission

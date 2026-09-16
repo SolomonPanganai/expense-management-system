@@ -29,7 +29,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     {% block extra_css %}{% endblock %}
 </head>
-{% set auth_page = request.endpoint in ['login', 'register', 'forgot_password', 'reset_password_with_token'] %}
+{% set auth_page = request.endpoint in ['login', 'register', 'forgot_password', 'reset_password_with_token', 'verify_mfa', 'required_password_change'] %}
 {% set current_ep = request.endpoint or '' %}
 {% set dashboard_theme_mode = session.get('loggedin') and not auth_page %}
 {% set admin_dash_mode = session.get('loggedin') and not auth_page %}
@@ -58,7 +58,7 @@
                     <span class="icon-alert-count">{% if unread_announcement_count > 99 %}99+{% else %}{{ unread_announcement_count }}{% endif %}</span>
                     {% endif %}
                 </a>
-                {% if has_role('administrator', 'audit_officer') %}
+                {% if has_role('administrator') %}
                 <a class="icon-nav-btn {% if has_suspicious_activity %}has-alert ring-alert{% endif %}" href="{{ url_for('view_audit_logs') }}" title="Notifications{% if suspicious_alert_count %} ({{ suspicious_alert_count }}){% endif %}">
                     <i class="fas fa-bell"></i>
                     {% if suspicious_alert_count %}
@@ -74,10 +74,11 @@
                     <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="adminAvatarMenu">
                         <li><span class="dropdown-item-text text-muted small px-3">{{ current_role_label }}</span></li>
                         <li><a class="dropdown-item" href="{{ url_for('profile') }}"><i class="fas fa-user"></i> Profile</a></li>
+                        <li><a class="dropdown-item" href="{{ url_for('privacy_center') }}"><i class="fas fa-user-shield"></i> Privacy Center</a></li>
                         {% if has_role('line_manager', 'finance_manager', 'employee') %}
                         <li><a class="dropdown-item" href="{{ url_for('view_expenses') }}"><i class="fas fa-list"></i> {% if has_role('employee') %}Expenses{% else %}Requests{% endif %}</a></li>
                         {% endif %}
-                        {% if has_role('audit_officer', 'administrator') %}
+                        {% if has_role('administrator') %}
                         <li><a class="dropdown-item" href="{{ url_for('view_audit_logs') }}"><i class="fas fa-shield-alt"></i> Audit Logs</a></li>
                         <li><a class="dropdown-item" href="{{ url_for('view_financial_audit') }}"><i class="fas fa-balance-scale"></i> Financial Audit</a></li>
                         {% endif %}
@@ -128,7 +129,7 @@
                     <a class="sidebar-item {% if current_ep in ['messages_center', 'create_chat_room', 'post_chat_message', 'post_announcement_message'] %}active{% endif %}" href="{{ url_for('messages_center') }}">
                         <span class="icon"><i class="fas fa-comments"></i></span> Messages
                     </a>
-                    <a class="sidebar-item {% if current_ep in ['view_expenses', 'view_expense_detail'] %}active{% endif %}" href="{{ url_for('view_expenses') }}">
+                    <a class="sidebar-item {% if current_ep in ['view_expenses', 'view_expense_detail', 'edit_expense'] %}active{% endif %}" href="{{ url_for('view_expenses') }}">
                         <span class="icon"><i class="fas fa-list"></i></span> {% if has_role('administrator', 'line_manager', 'finance_manager') %}Requests{% else %}Expenses{% endif %}
                     </a>
                     {% if has_role('employee') %}
@@ -136,7 +137,7 @@
                         <span class="icon"><i class="fas fa-plus"></i></span> New Expense
                     </a>
                     {% endif %}
-                    {% if has_role('line_manager', 'finance_manager', 'administrator') %}
+                    {% if has_role('line_manager', 'finance_manager') and not has_role('administrator') %}
                     <a class="sidebar-item {% if current_ep in ['manage_projects', 'update_project'] %}active{% endif %}" href="{{ url_for('manage_projects') }}">
                         <span class="icon"><i class="fas fa-folder-open"></i></span> Projects
                     </a>
@@ -151,16 +152,25 @@
                 {% if has_role('administrator') %}
                 <div class="sidebar-section">
                     <p class="sidebar-label">Administration</p>
-                    <a class="sidebar-item {% if current_ep in ['manage_users', 'change_user_role'] %}active{% endif %}" href="{{ url_for('manage_users') }}">
+                    <a class="sidebar-item {% if current_ep == 'admin_organization' %}active{% endif %}" href="{{ url_for('admin_organization') }}">
+                        <span class="icon"><i class="fas fa-sitemap"></i></span> Organization
+                    </a>
+                    <a class="sidebar-item {% if current_ep in ['manage_users', 'change_user_role', 'admin_create_user', 'update_user_assignments'] %}active{% endif %}" href="{{ url_for('manage_users') }}">
                         <span class="icon"><i class="fas fa-users"></i></span> Team
+                    </a>
+                    <a class="sidebar-item {% if current_ep in ['manage_projects', 'update_project'] %}active{% endif %}" href="{{ url_for('manage_projects') }}">
+                        <span class="icon"><i class="fas fa-folder-open"></i></span> Projects
                     </a>
                     <a class="sidebar-item {% if current_ep == 'configure_system_settings' %}active{% endif %}" href="{{ url_for('configure_system_settings') }}">
                         <span class="icon"><i class="fas fa-cog"></i></span> Settings
                     </a>
+                    <a class="sidebar-item {% if current_ep == 'admin_privacy_requests' %}active{% endif %}" href="{{ url_for('admin_privacy_requests') }}">
+                        <span class="icon"><i class="fas fa-user-lock"></i></span> Privacy Requests
+                    </a>
                 </div>
                 {% endif %}
 
-                {% if has_role('audit_officer', 'administrator') %}
+                {% if has_role('administrator') %}
                 <div class="sidebar-section">
                     <p class="sidebar-label">Compliance</p>
                     <a class="sidebar-item {% if current_ep == 'view_audit_logs' %}active{% endif %}" href="{{ url_for('view_audit_logs') }}">
@@ -176,6 +186,9 @@
                     <p class="sidebar-label">Account</p>
                     <a class="sidebar-item {% if current_ep in ['profile', 'change_password'] %}active{% endif %}" href="{{ url_for('profile') }}">
                         <span class="icon"><i class="fas fa-user-circle"></i></span> Profile
+                    </a>
+                    <a class="sidebar-item {% if current_ep == 'privacy_center' %}active{% endif %}" href="{{ url_for('privacy_center') }}">
+                        <span class="icon"><i class="fas fa-user-shield"></i></span> Privacy Center
                     </a>
                     <a class="sidebar-item {% if current_ep == 'usage_guide' %}active{% endif %}" href="{{ url_for('usage_guide') }}">
                         <span class="icon"><i class="fas fa-life-ring"></i></span> Help Guide

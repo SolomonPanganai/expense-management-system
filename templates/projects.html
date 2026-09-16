@@ -11,6 +11,10 @@
 </section>
 
 <section class="content-body">
+    {% if has_role('administrator') %}
+    {% set active_hub = 'projects' %}
+    {% include 'admin_nav.html' %}
+    {% endif %}
     {% set has_controls = has_role('administrator', 'finance_manager') %}
     {% set ns = namespace(portfolio_categories=[]) %}
     {% for project in projects %}
@@ -70,6 +74,17 @@
                         </div>
 
                         <div class="col-md-6">
+                            <label class="form-label" for="project_branch_id">Branch</label>
+                            <select class="form-select" id="project_branch_id" name="branch_id">
+                                <option value="">-- Optional --</option>
+                                {% for branch in branches %}
+                                <option value="{{ branch['id'] }}">{{ branch['branch_name'] }}</option>
+                                {% endfor %}
+                            </select>
+                            <small class="text-muted">Projects inherit the selected category branch when omitted.</small>
+                        </div>
+
+                        <div class="col-md-6">
                             <label class="form-label" for="start_date">Start Date</label>
                             <input type="date" class="form-control" id="start_date" name="start_date">
                             <small class="text-muted">Required for categories that need project tracking.</small>
@@ -81,13 +96,14 @@
 
                         {% if has_role('administrator') %}
                         <div class="col-md-6">
-                            <label class="form-label" for="manager_id">Manager</label>
-                            <select class="form-select" id="manager_id" name="manager_id">
-                                <option value="">-- Optional --</option>
+                            <label class="form-label" for="manager_id">Line Manager</label>
+                            <select class="form-select" id="manager_id" name="manager_id" required>
+                                <option value="">-- Select Line Manager --</option>
                                 {% for manager in managers %}
                                 <option value="{{ manager['id'] }}">{{ manager['username'] }}{% if manager['surname'] %} {{ manager['surname'] }}{% endif %} ({{ role_label(manager['role']) }})</option>
                                 {% endfor %}
                             </select>
+                            <small class="text-muted">Required for routing project expenses.</small>
                         </div>
                         {% endif %}
 
@@ -116,156 +132,11 @@
     {% endif %}
 
     {% if has_role('administrator') %}
-    <details class="dashboard-collapsible projects-collapsible">
-        <summary><i class="fas fa-chevron-right"></i> Category & Branch Governance</summary>
-        <div class="card shadow mb-0">
-            <div class="card-body">
-                <div class="row g-3 mb-4">
-                    <div class="col-lg-5">
-                        <form method="post" action="{{ url_for('create_branch') }}" class="border rounded p-3 h-100">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <h6><i class="fas fa-code-branch"></i> Add Branch</h6>
-                            <label class="form-label" for="branch_name">Branch Name</label>
-                            <input class="form-control" id="branch_name" name="branch_name" placeholder="e.g., City Branch" required>
-                            <button type="submit" class="btn btn-sm btn-outline-primary mt-3">
-                                <i class="fas fa-plus"></i> Save Branch
-                            </button>
-                        </form>
-                    </div>
-                    <div class="col-lg-7">
-                        <form method="post" action="{{ url_for('create_expense_category') }}" class="border rounded p-3 h-100">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <h6><i class="fas fa-tags"></i> Add Category</h6>
-                            <div class="row g-2">
-                                <div class="col-md-6">
-                                    <label class="form-label" for="category_name">Category Name</label>
-                                    <input class="form-control" id="category_name" name="category_name" required>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label" for="requires_project">Project Requirement</label>
-                                    <select class="form-select" id="requires_project" name="requires_project">
-                                        <option value="1">Project Required</option>
-                                        <option value="0">General / No Project Required</option>
-                                    </select>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label" for="line_manager_id">Assigned Line Manager</label>
-                                    <select class="form-select" id="line_manager_id" name="line_manager_id">
-                                        <option value="">-- Optional --</option>
-                                        {% for manager in line_managers %}
-                                        <option value="{{ manager['id'] }}">{{ manager['username'] }}{% if manager['surname'] %} {{ manager['surname'] }}{% endif %}</option>
-                                        {% endfor %}
-                                    </select>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label" for="branch_id">Branch</label>
-                                    <select class="form-select" id="branch_id" name="branch_id">
-                                        <option value="">-- Optional --</option>
-                                        {% for branch in branches %}
-                                        <option value="{{ branch['id'] }}">{{ branch['branch_name'] }}</option>
-                                        {% endfor %}
-                                    </select>
-                                </div>
-                                <div class="col-12">
-                                    <label class="form-label" for="category_description">Description</label>
-                                    <textarea class="form-control" id="category_description" name="description" rows="2" placeholder="Short policy note for this category"></textarea>
-                                </div>
-                            </div>
-                            <button type="submit" class="btn btn-sm btn-outline-primary mt-3">
-                                <i class="fas fa-plus"></i> Save Category
-                            </button>
-                        </form>
-                    </div>
-                </div>
-
-                <div class="table-responsive table-compact table-scroll table-scroll-md">
-                    <table class="table table-sm table-hover mb-0">
-                        <thead class="table-light">
-                            <tr>
-                                <th>Category</th>
-                                <th>Policy</th>
-                                <th>Assigned Manager</th>
-                                <th>Branch</th>
-                                <th>Status</th>
-                                <th>Update Governance</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for category in categories %}
-                            <tr>
-                                <td>
-                                    <strong>{{ category['category_name'] }}</strong>
-                                    {% if category['description'] %}
-                                    <br><small class="text-muted">{{ category['description'] }}</small>
-                                    {% endif %}
-                                </td>
-                                <td>
-                                    {% if category['requires_project'] %}
-                                    <span class="badge bg-primary">Project Required</span>
-                                    {% else %}
-                                    <span class="badge bg-secondary">General Category</span>
-                                    {% endif %}
-                                </td>
-                                <td>{{ category['line_manager_name'] or 'Unassigned' }}</td>
-                                <td>{{ category['branch_name'] or 'All Branches' }}</td>
-                                <td>
-                                    {% if category['status'] == 'active' %}
-                                    <span class="badge bg-success">Active</span>
-                                    {% else %}
-                                    <span class="badge bg-dark">Inactive</span>
-                                    {% endif %}
-                                </td>
-                                <td>
-                                    <form method="post" action="{{ url_for('update_expense_category', category_id=category['id']) }}" class="row g-2">
-                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                        <div class="col-12">
-                                            <select class="form-select form-select-sm" name="line_manager_id">
-                                                <option value="">-- Unassigned --</option>
-                                                {% for manager in line_managers %}
-                                                <option value="{{ manager['id'] }}" {% if category['line_manager_id'] == manager['id'] %}selected{% endif %}>{{ manager['username'] }}{% if manager['surname'] %} {{ manager['surname'] }}{% endif %}</option>
-                                                {% endfor %}
-                                            </select>
-                                        </div>
-                                        <div class="col-12">
-                                            <select class="form-select form-select-sm" name="branch_id">
-                                                <option value="">All Branches</option>
-                                                {% for branch in branches %}
-                                                <option value="{{ branch['id'] }}" {% if category['branch_id'] == branch['id'] %}selected{% endif %}>{{ branch['branch_name'] }}</option>
-                                                {% endfor %}
-                                            </select>
-                                        </div>
-                                        <div class="col-6">
-                                            <select class="form-select form-select-sm" name="requires_project">
-                                                <option value="1" {% if category['requires_project'] %}selected{% endif %}>Project</option>
-                                                <option value="0" {% if not category['requires_project'] %}selected{% endif %}>General</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-6">
-                                            <select class="form-select form-select-sm" name="status">
-                                                <option value="active" {% if category['status'] == 'active' %}selected{% endif %}>Active</option>
-                                                <option value="inactive" {% if category['status'] == 'inactive' %}selected{% endif %}>Inactive</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-12 text-end">
-                                            <button type="submit" class="btn btn-sm btn-outline-primary">
-                                                <i class="fas fa-save"></i> Update
-                                            </button>
-                                        </div>
-                                    </form>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                            {% if not categories %}
-                            <tr>
-                                <td colspan="6" class="text-center text-muted py-3">No categories configured yet.</td>
-                            </tr>
-                            {% endif %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    </details>
+    <div class="alert alert-info mb-3">
+        <i class="fas fa-sitemap"></i>
+        Manage <strong>branches</strong>, <strong>departments</strong>, and <strong>expense categories</strong> on the
+        <a href="{{ url_for('admin_organization') }}">Organization</a> page. Create projects below and assign them to categories.
+    </div>
     {% endif %}
 
     <div class="card shadow table-compact table-static-shell">
@@ -305,6 +176,7 @@
                         <th>Category</th>
                         <th>Department</th>
                         <th>Manager</th>
+                        <th>Branch</th>
                         <th>Timeframe</th>
                         <th>Budget</th>
                         <th>Allocated Expenses</th>
@@ -318,7 +190,7 @@
                     {% for project in projects %}
                     <tr
                         data-project-row="1"
-                        data-search="{{ (project['project_name'] ~ ' ' ~ (project['department_name'] or '') ~ ' ' ~ (project['manager_name'] or '') ~ ' ' ~ (project['description'] or '') ~ ' ' ~ (project['category_name'] or ''))|lower }}"
+                        data-search="{{ (project['project_name'] ~ ' ' ~ (project['department_name'] or '') ~ ' ' ~ (project['manager_name'] or '') ~ ' ' ~ (project['project_branch_name'] or '') ~ ' ' ~ (project['description'] or '') ~ ' ' ~ (project['category_name'] or ''))|lower }}"
                         data-status="{{ (project['status'] or '')|lower }}"
                         data-category="{{ (project['category_name'] or 'Unassigned')|lower }}"
                     >
@@ -339,6 +211,7 @@
                         </td>
                         <td>{{ project['department_name'] or 'Unassigned' }}</td>
                         <td>{{ project['manager_name'] or 'Unassigned' }}</td>
+                        <td>{{ project['project_branch_name'] or project['category_branch_name'] or 'Unassigned' }}</td>
                         <td>
                             {% if project['start_date'] or project['end_date'] %}
                                 <small>
@@ -381,7 +254,7 @@
                     {% endfor %}
                     {% if not projects %}
                     <tr>
-                        <td colspan="{{ 9 if has_controls else 8 }}" class="text-center text-muted py-4">No projects available yet.</td>
+                        <td colspan="{{ 10 if has_controls else 9 }}" class="text-center text-muted py-4">No projects available yet.</td>
                     </tr>
                     {% endif %}
                 </tbody>
@@ -423,6 +296,18 @@
                                     <option value="on_hold" {% if project['status'] == 'on_hold' %}selected{% endif %}>On Hold</option>
                                     <option value="closed" {% if project['status'] == 'closed' %}selected{% endif %}>Closed</option>
                                 </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Line Manager</label>
+                                <select class="form-select" name="manager_id" required>
+                                    <option value="">-- Select Line Manager --</option>
+                                    {% for manager in managers %}
+                                    <option value="{{ manager['id'] }}" {% if project['manager_id'] == manager['id'] %}selected{% endif %}>
+                                        {{ manager['username'] }}{% if manager['surname'] %} {{ manager['surname'] }}{% endif %} ({{ role_label(manager['role']) }})
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                                <small class="text-muted">Required for routing project expenses.</small>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label">Start Date</label>

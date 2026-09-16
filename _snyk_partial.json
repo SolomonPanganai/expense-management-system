@@ -1,0 +1,5 @@
+﻿{
+  "ok": false,
+  "error": "Could not detect package manager for file: _snyk_partial.txt",
+  "path": "C:\\Users\\HP\\source\\repos\\expense-management-system"
+}
